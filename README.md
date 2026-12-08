@@ -12,11 +12,19 @@
 
 위 금액은 직접 만든 **가상 규정**의 값입니다. [화면에서 재현하는 2분 시연](evaluation/change-impact-demo/README.md)과 [구현 판단·한계](docs/portfolio-signature-feature-proposal.md)를 함께 볼 수 있습니다.
 
-![가상 출장 규정을 질문하고 답변과 원문 근거를 함께 확인하는 문서담 화면](docs/media/answer-with-source.png)
+## 화면 미리보기
+
+아래는 앱을 직접 실행해 촬영한 주요 화면입니다. 이미지를 누르면 원본 크기로 볼 수 있고, [사진으로 따라가는 시연](docs/demo-walkthrough.md)에서는 각 화면의 사용 순서를 확인할 수 있습니다.
+
+| AI 질문과 근거 답변 | 문서 검색 결과 | 내 자료실 |
+| --- | --- | --- |
+| <img src="docs/media/answer-with-source.png" alt="질문 답변과 원문 출처" width="300"> | <img src="docs/media/search-results.png" alt="문서에서 검색한 결과와 원문 발췌" width="300"> | <img src="docs/media/document-library.png" alt="내 문서 목록" width="300"> |
+| 문서 원문과 추출 내용 | 근거가 부족할 때 답변 보류 | 회원가입 |
+| <img src="docs/media/document-detail.png" alt="문서 상세와 추출된 원문" width="300"> | <img src="docs/media/abstained-answer.png" alt="자료에서 답을 찾지 못해 보류한 화면" width="300"> | <img src="docs/media/signup.png" alt="계정 회원가입 화면" width="300"> |
 
 > 화면은 실제 제품을 로컬에서 실행해 촬영했습니다. 문서와 계정은 공개용 **가상 예시**이며, 답변은 지정한 Ollama 모델이 생성했습니다.
 
-[처음 보는 사람을 위한 소개](docs/project-summary.md) · [제품 정의서](docs/product-definition.md) · [사진으로 따라가는 시연](docs/demo-walkthrough.md)
+[처음 보는 사람을 위한 소개](docs/project-summary.md) · [제품 정의서](docs/product-definition.md) · [화면별 시연 안내](docs/demo-walkthrough.md)
 
 ## 2분 규정 개정 시연
 
@@ -44,11 +52,7 @@ ollama pull embeddinggemma
 5. **게시 관리** — 관리자가 게시를 중단하면 목록·검색·AI 답변에서 제외하고 필요할 때 복원합니다.
 6. **개정 영향 검토** — 관리자가 기존 문서를 대체할 요청을 검수할 때 변경된 금액·기한, 연결된 업무 가이드 단계, 같은 질문의 전후 답과 원문 인용을 확인합니다. 대체 대상과 분석·원문 확인 기록은 새로고침 후에도 유지되고, 확인 전에는 개정 문서를 게시할 수 없습니다. 후보 파일은 게시 전 직원 검색에 보이지 않습니다.
 
-| 내 문서 | 근거가 없는 질문 |
-| :---: | :---: |
-| <img src="docs/media/document-library.png" alt="문서 목록과 주제 미리보기" width="620"> | <img src="docs/media/abstained-answer.png" alt="급여일 질문에 답변을 보류한 화면" width="620"> |
-
-[회사원용 개편 구현 현황](docs/employee-redesign-implementation.md) · [사진으로 따라가는 기존 시연](docs/demo-walkthrough.md) · [모바일 답변 화면](docs/media/answer-mobile.png) · [회원가입 화면](docs/media/signup.png)
+[회사원용 개편 구현 현황](docs/employee-redesign-implementation.md) · [모바일 답변 화면](docs/media/answer-mobile.png)
 
 ## AI 답변에서 신경 쓴 점
 
