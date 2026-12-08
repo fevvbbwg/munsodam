@@ -33,7 +33,7 @@ class ReleaseSecurityTests(unittest.TestCase):
         weak_encoded = quote("short/pass", safe="")
         good = dict(
             app_env="production", app_origin="https://docs.example.com",
-            auth_cookie_secure=True, storage_dir=Path("C:/secure/uploads"),
+            auth_cookie_secure=True, storage_dir=Path.cwd() / "secure" / "uploads",
             database_url=f"postgresql+psycopg://knowledge:{weak_encoded}@db:5432/knowledge",
         )
         with patch.multiple(Settings, **good), self.assertRaises(ValueError):
@@ -82,7 +82,7 @@ class ReleaseSecurityTests(unittest.TestCase):
             app_origin="https://docs.example.com",
             auth_cookie_secure=True,
             database_url="postgresql+psycopg://knowledge:unique-long-password-0123456789@db:5432/knowledge",
-            storage_dir=Path("C:/secure/uploads"),
+            storage_dir=Path.cwd() / "secure" / "uploads",
         )
         with patch.multiple(Settings, **good):
             Settings()
