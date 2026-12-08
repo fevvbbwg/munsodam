@@ -14,21 +14,22 @@
 
 ## 화면 미리보기
 
-아래는 앱을 직접 실행해 촬영한 주요 화면입니다. 이미지를 누르면 원본 크기로 볼 수 있고, [사진으로 따라가는 시연](docs/demo-walkthrough.md)에서는 각 화면의 사용 순서를 확인할 수 있습니다.
+핵심 화면 세 장만 골랐습니다. 각 화면은 이 웹이 직원의 어떤 일을 돕는지 보여줍니다. 이미지를 누르면 원본 크기로 볼 수 있습니다.
 
-| AI 질문과 근거 답변 | 문서 검색 결과 | 내 자료실 |
+| 필요한 규정과 출처 확인 | 내 문서와 등록 상태 확인 | 근거가 없으면 답변 보류 |
 | --- | --- | --- |
-| <img src="docs/media/answer-with-source.png" alt="질문 답변과 원문 출처" width="300"> | <img src="docs/media/search-results.png" alt="문서에서 검색한 결과와 원문 발췌" width="300"> | <img src="docs/media/document-library.png" alt="내 문서 목록" width="300"> |
-| 문서 원문과 추출 내용 | 근거가 부족할 때 답변 보류 | 회원가입 |
-| <img src="docs/media/document-detail.png" alt="문서 상세와 추출된 원문" width="300"> | <img src="docs/media/abstained-answer.png" alt="자료에서 답을 찾지 못해 보류한 화면" width="300"> | <img src="docs/media/signup.png" alt="계정 회원가입 화면" width="300"> |
+| <img src="docs/media/answer-with-source.png" alt="질문 답변과 원문 출처" width="300"> | <img src="docs/media/document-library.png" alt="내 문서 목록" width="300"> | <img src="docs/media/abstained-answer.png" alt="자료에서 답을 찾지 못해 보류한 화면" width="300"> |
+| 질문에 맞는 문장을 찾아 답변하고, 출처를 눌러 실제 문서 내용과 위치를 확인합니다. | 등록한 문서를 모아 보고, 문서 상세 화면에서 추출된 원문을 확인합니다. | 문서에서 답을 찾지 못하면 추측하지 않고 보류해, 잘못된 규정을 안내할 가능성을 줄입니다. |
 
 > 화면은 실제 제품을 로컬에서 실행해 촬영했습니다. 문서와 계정은 공개용 **가상 예시**이며, 답변은 지정한 Ollama 모델이 생성했습니다.
 
-[처음 보는 사람을 위한 소개](docs/project-summary.md) · [제품 정의서](docs/product-definition.md) · [화면별 시연 안내](docs/demo-walkthrough.md)
+[처음 보는 사람을 위한 소개](docs/project-summary.md) · [제품 정의서](docs/product-definition.md) · [질문·검색·보류 화면을 따라가는 시연](docs/demo-walkthrough.md)
 
 ## 2분 규정 개정 시연
 
-실제 화면에서 **기존 답변 → 직원의 개정본 요청 → 관리자의 변경점·가이드 영향 검수 → 새 답변**을 같은 질문으로 따라갈 수 있습니다. 직접 만든 가상 출장 규정과 별도 SQLite만 사용하므로 기존 문서함은 건드리지 않습니다.
+문서담의 대표 업무는 직원이 규정 변경을 요청하고 관리자가 검토한 뒤 새 기준을 게시하는 흐름입니다. 검수 중인 문서는 직원 검색에 섞이지 않습니다. 관리자는 기존 게시본을 대체 대상으로 지정하고, 바뀐 금액·기한과 연결된 업무 가이드 영향을 살핀 뒤 원문을 확인해 승인합니다. 게시가 끝나면 같은 질문의 답과 출처가 새 규정 기준으로 바뀝니다.
+
+아래 시연은 **기존 답변 → 직원의 개정본 요청 → 관리자의 변경점·가이드 영향 검수 → 새 답변**을 같은 질문으로 따라갑니다. 직접 만든 가상 출장 규정과 별도 SQLite만 사용하므로 기존 문서함은 건드리지 않습니다. 상세 절차와 기대 결과는 [2분 시연 안내](evaluation/change-impact-demo/README.md)에 정리했습니다.
 
 ```powershell
 py -3.12 -m venv .venv
