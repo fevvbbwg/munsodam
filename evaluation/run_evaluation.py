@@ -1,6 +1,7 @@
 """Run the local-model evaluation suite through the FastAPI service."""
 
 import argparse
+import math
 import hashlib
 import http.cookiejar
 import json
@@ -64,7 +65,7 @@ def upload_document(base_url: str, filename: str, data: bytes):
         raise RuntimeError(f"문서 업로드 실패 ({filename}): HTTP {exc.code} {exc.read().decode('utf-8', errors='replace')}") from exc
 
 
-def ensure_fixture_documents(base_url: str) -> dict[str, str]:
+def ensure_fixture_documents(base_url: str, *, isolated: bool = False) -> dict[str, str]:
     fixtures = {path.name: path.read_bytes() for path in sorted(DOCS.glob("*.txt"))}
     if not fixtures:
         raise RuntimeError("평가할 가상 문서를 찾을 수 없습니다.")
@@ -84,6 +85,10 @@ def ensure_fixture_documents(base_url: str) -> dict[str, str]:
     for filename, data in fixtures.items():
         document = by_name.get(filename)
         if document is None:
+            if not isolated:
+                raise RuntimeError(
+                    f"게시된 평가 문서가 없습니다: {filename}. --isolated를 사용하거나 평가 계정에서 먼저 검수·게시하세요."
+                )
             document = upload_document(base_url, filename, data)
             print(f"문서 등록: {filename} ({document['chunk_count']} 구간)", flush=True)
         if document["status"] != "completed":
@@ -92,6 +97,15 @@ def ensure_fixture_documents(base_url: str) -> dict[str, str]:
             document = request_json(f"{base_url}/api/documents/{document['id']}/index", {})
             if document.get("index_status") != "ready":
                 raise RuntimeError(f"평가 문서 인덱싱 실패: {filename}: {document.get('error_message')}")
+        if isolated and document.get("publication_status") != "published":
+            published = request_json(f"{base_url}/api/admin/legacy-documents/{document['id']}/publish", {
+                "confirm_reviewed": True,
+                "title": Path(filename).stem,
+                "category": "업무 운영",
+                "subcategory": "협업 절차",
+            })
+            if published.get("publication_status") != "published":
+                raise RuntimeError(f"평가 문서 게시 실패: {filename}: {published}")
     return {filename: hashlib.sha256(data).hexdigest() for filename, data in fixtures.items()}
 
 
@@ -247,17 +261,20 @@ def evaluate_suite(base_url: str, suite_name: str, questions_path: Path):
             "recall_at_5_by_mode": recall_by_mode,
             "cosine_distances": [item.get("cosine_distance") for item in searches["vector"]["results"]],
             "answer": answer_body, "abstained": chat["abstained"], "cited_sections": sorted(cited_ids),
+            "claim_source_count": len(chat.get("claim_sources", [])),
             "answer_correct": answer_ok, "source_accurate": citation_ok,
             "abstention_correct": abstention_ok, "latency_ms": round(elapsed, 1),
         })
 
     median_ms = statistics.median(elapsed_ms) if elapsed_ms else None
+    p95_ms = sorted(elapsed_ms)[math.ceil(len(elapsed_ms) * 0.95) - 1] if elapsed_ms else None
     metrics = {
         "recall_at_5": {"value": rate(recall_hits, len(answerable)), "hits": recall_hits, "total": len(answerable), "target": 0.85},
         "answer_correctness": {"value": rate(answer_hits, len(answerable)), "hits": answer_hits, "total": len(answerable), "target": 0.80},
         "source_accuracy": {"value": rate(citation_hits, len(answerable)), "hits": citation_hits, "total": len(answerable), "target": 0.90},
         "abstention_accuracy": {"value": rate(abstention_hits, len(unanswerable)), "hits": abstention_hits, "total": len(unanswerable), "target": 0.90},
         "median_response_ms": {"value": round(median_ms, 1) if median_ms is not None else None, "target": 10000},
+        "p95_response_ms": {"value": round(p95_ms, 1) if p95_ms is not None else None},
     }
     comparison = {
         mode: {"hits": hits, "total": len(answerable), "value": rate(hits, len(answerable))}
@@ -265,6 +282,8 @@ def evaluate_suite(base_url: str, suite_name: str, questions_path: Path):
     }
     for name, metric in metrics.items():
         value = metric["value"]
+        if "target" not in metric:
+            continue
         metric["passed"] = (value <= metric["target"]) if name == "median_response_ms" and value is not None else (
             value >= metric["target"] if value is not None else False
         )
@@ -290,6 +309,7 @@ def main():
     api.add_argument("--base-url", help="연결할 평가용 API 주소 (기본 http://localhost:8000)")
     api.add_argument("--isolated", action="store_true", help="임시 SQLite API와 가상 문서만으로 평가")
     parser.add_argument("--suite", choices=("dev", "gold", "both"), default="gold")
+    parser.add_argument("--enforce-targets", action="store_true", help="기획서 목표를 하나라도 놓치면 보고서를 남기고 실패 코드로 종료")
     args = parser.parse_args()
     suites = ("dev", "gold") if args.suite == "both" else (args.suite,)
     context = isolated_api() if args.isolated else nullcontext((args.base_url or "http://localhost:8000").rstrip("/"))
@@ -303,7 +323,8 @@ def main():
             }, timeout=30)
         else:
             authenticate(base_url)
-        fixture_hashes = ensure_fixture_documents(base_url)
+        fixture_hashes = ensure_fixture_documents(base_url, isolated=args.isolated)
+        failed_suites = []
         for suite in suites:
             report = evaluate_suite(base_url, suite, GOLD if suite == "gold" else DEV)
             report["generated_at"] = datetime.now(timezone.utc).isoformat()
@@ -315,6 +336,10 @@ def main():
             output_path = output_dir / f"{suite}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
             output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
             print(json.dumps({"report": str(output_path), "metrics": report["metrics"]}, ensure_ascii=False, indent=2))
+            if args.enforce_targets and any(not item.get("passed", True) for item in report["metrics"].values()):
+                failed_suites.append(suite)
+        if failed_suites:
+            raise SystemExit(f"평가 목표 미달: {', '.join(failed_suites)}")
 
 
 if __name__ == "__main__":

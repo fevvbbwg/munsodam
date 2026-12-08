@@ -56,7 +56,9 @@ def verify_recovery_code(code: str, encoded: str | None) -> bool:
 def user_payload(user: User) -> dict:
     return {
         "id": str(user.id), "email": user.email, "display_name": user.display_name,
-        "auth_method": "kakao" if user.kakao_id else "email",
+        "auth_method": "kakao" if user.kakao_id else "email", "role": user.role,
+        "department": user.department,
+        "shared_library": settings.app_env == "production",
     }
 
 
@@ -94,19 +96,27 @@ def get_current_user(request: Request, munsodam_session: str | None = Cookie(def
         ).first()
         if row is None:
             raise HTTPException(401, "로그인 시간이 만료되었습니다. 다시 로그인해 주세요.")
+        if not row[1].is_active:
+            raise HTTPException(401, "이 계정은 비활성화되었습니다. 관리자에게 문의해 주세요.")
         return row[1]
 
 
 def claim_legacy_documents(db: Session, user: User) -> None:
     """The first account adopts the existing local library, preserving current files."""
+    if settings.app_env == "production":
+        return
     if db.query(User).count() == 1:
         db.execute(update(Document).where(Document.owner_id.is_(None)).values(owner_id=user.id))
 
 
 def require_same_origin(request: Request) -> None:
     origin = request.headers.get("origin")
-    if origin and origin.rstrip("/") not in {
-        settings.app_origin, "http://localhost:5173", "http://127.0.0.1:5173",
-        "http://localhost:5175", "http://127.0.0.1:5175",
-    }:
+    if settings.app_env == "production":
+        allowed = {settings.app_origin}
+    else:
+        allowed = {
+            settings.app_origin, "http://localhost:5173", "http://127.0.0.1:5173",
+            "http://localhost:5175", "http://127.0.0.1:5175",
+        }
+    if (settings.app_env == "production" and not origin) or (origin and origin.rstrip("/") not in allowed):
         raise HTTPException(403, "요청 출처를 확인할 수 없습니다.")

@@ -46,6 +46,7 @@ export default function SavedEvidencePage({
   const [expandedQueryIds, setExpandedQueryIds] = useState<Set<string>>(() => new Set())
   const [announcement, setAnnouncement] = useState('')
   const [removedEvidence, setRemovedEvidence] = useState<SavedEvidence | null>(null)
+  const [documentChanges, setDocumentChanges] = useState<Record<string, { status: string; replacement_id: string | null; replacement_title: string | null }>>({})
   const headingRef = useRef<HTMLHeadingElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const savedEvidenceListRef = useRef<HTMLDivElement>(null)
@@ -59,6 +60,17 @@ export default function SavedEvidencePage({
     }
     return groups
   }, [items])
+  useEffect(() => {
+    const ids = Array.from(sourceDocuments.keys()).slice(0, 100)
+    if (!ids.length) return
+    const controller = new AbortController()
+    fetch(`${import.meta.env.VITE_API_URL ?? ''}/api/document-changes?ids=${encodeURIComponent(ids.join(','))}`, {
+      credentials: 'include', cache: 'no-store', signal: controller.signal,
+    }).then(response => response.ok ? response.json() : {}).then(result => {
+      if (!controller.signal.aborted) setDocumentChanges(result)
+    }).catch(() => {})
+    return () => controller.abort()
+  }, [sourceDocuments])
   const documentOptions = Array.from(sourceDocuments, ([id, { filename, count }]) => ({
     id,
     label: documentNameFor(id, filename),
@@ -278,7 +290,7 @@ export default function SavedEvidencePage({
           return <article id={`saved-evidence-${item.chunk_id}`} className="saved-evidence-card" key={item.chunk_id}>
             <div className="saved-evidence-card-heading">
               <span className={`file-icon file-${item.filename.split('.').pop()?.toLowerCase() ?? 'txt'}`}><FileText size={16}/></span>
-              <div>{sourceLink}<small><HighlightedExcerpt text={location} query={query}/> · {savedDate} 저장</small>{sourceAvailable === false && <small className="saved-evidence-source-missing">원문 문서는 삭제됐어요 · 발췌는 보관 중</small>}</div>
+              <div>{sourceLink}<small><HighlightedExcerpt text={location} query={query}/> · {savedDate} 저장</small>{sourceAvailable === false && <small className="saved-evidence-source-missing">{documentChanges[item.document_id]?.status === 'superseded' ? '새 버전으로 대체된 근거입니다.' : documentChanges[item.document_id]?.status === 'retired' ? '게시가 중단된 근거입니다.' : '원문을 현재 확인할 수 없습니다.'} {documentChanges[item.document_id]?.replacement_id && <a href={`/documents/${documentChanges[item.document_id].replacement_id}`}>최신 문서 보기</a>}</small>}</div>
             </div>
             <blockquote><HighlightedExcerpt text={item.excerpt} query={query}/></blockquote>
             <p className="saved-evidence-question"><span>검색 질문</span><span id={queryId} className={`saved-evidence-query${queryExpanded ? ' expanded' : ''}`} title={item.query} aria-hidden={item.query.length > 120 && !queryExpanded}><HighlightedExcerpt text={item.query} query={query}/></span>{item.query.length > 120 && <button className="saved-evidence-query-toggle" type="button" aria-label={queryExpanded ? '저장한 검색 질문 접기' : '저장한 검색 질문 전체 보기'} aria-controls={queryId} aria-expanded={queryExpanded} onClick={() => setExpandedQueryIds(current => {

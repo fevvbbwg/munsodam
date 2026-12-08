@@ -3,6 +3,7 @@ web/.env.local
 **/.env
 **/.env.*
 !**/.env.example
+!.env.release.example
 .venv/
 node_modules/
 dist/
@@ -19,3 +20,5 @@ work/
 coverage/
 *.pem
 *.key
+docs/_render_*
+docs/*.docx

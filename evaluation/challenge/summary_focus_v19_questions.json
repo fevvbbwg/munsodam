@@ -1,0 +1,23 @@
+[
+  {
+    "id": "SF01",
+    "question": "출장비에 대한 지급일을 요약해줘",
+    "answerable": true,
+    "required_sections": ["POL-01-S1"],
+    "must_include": ["25일"]
+  },
+  {
+    "id": "SF02",
+    "question": "휴가 발생 일수를 요약해줘",
+    "answerable": true,
+    "required_sections": ["POL-01-S2"],
+    "must_include": ["15일"]
+  },
+  {
+    "id": "SF03",
+    "question": "연차 이월 여부를 요약해줘",
+    "answerable": true,
+    "required_sections": ["POL-01-S3"],
+    "must_include": [["이월할 수 없", "이월하지 않", "이월 불가"]]
+  }
+]

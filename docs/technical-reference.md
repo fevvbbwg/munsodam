@@ -11,7 +11,20 @@ PDF·DOCX·TXT 업로드·목록·삭제부터 `embeddinggemma` 의미 검색, �
 - Node.js 22 (로컬 웹 개발 시)
 - Python 3.12 (Docker 없이 로컬 개발 시)
 - Ollama `0.11.10` 이상 권장
-- 모델 준비:
+- 모델 준비
+
+스캔 PDF의 글자를 읽으려면 API 실행 환경에 Poppler의 `pdftoppm`과 한국어·영어 Tesseract 5가 필요합니다. 릴리스 Docker 이미지는 둘 다 설치합니다. Windows 로컬 실행에서는 `pdftoppm`이 `PATH`에 있어야 하며, Tesseract는 `PATH` 또는 `C:\Program Files\Tesseract-OCR\tesseract.exe`에서 찾습니다. Tesseract 언어 파일은 기본 설치 경로 또는 프로젝트 `data/ocr/tessdata/`에 `kor.traineddata`, `eng.traineddata`를 넣을 수 있습니다. 언어 파일은 [Tesseract 공식 모델 저장소](https://github.com/tesseract-ocr/tessdata_best)에서 받아야 합니다. OCR 글자는 틀릴 수 있어 관리자가 등록 요청의 원본과 추출 미리보기를 대조해야 합니다.
+
+Windows에서 OCR을 준비할 때는 새 PowerShell에서 아래 명령을 실행합니다. `winget` 설치 뒤 `Get-Command pdftoppm`으로 경로가 잡혔는지 확인합니다. Tesseract 설치 경로가 다르면 영어 언어 파일의 원본 경로를 실제 위치로 바꿉니다.
+
+```powershell
+winget install --id oschwartz10612.Poppler --exact --accept-package-agreements --accept-source-agreements
+winget install --id UB-Mannheim.TesseractOCR --exact --accept-package-agreements --accept-source-agreements
+New-Item -ItemType Directory -Force data\ocr\tessdata | Out-Null
+Invoke-WebRequest 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/kor.traineddata' -OutFile data\ocr\tessdata\kor.traineddata
+Copy-Item 'C:\Program Files\Tesseract-OCR\tessdata\eng.traineddata' data\ocr\tessdata\eng.traineddata
+Get-Command pdftoppm
+```
 
 ```powershell
 ollama pull qwen3:4b-instruct
@@ -30,7 +43,7 @@ docker compose up --build
 - API 생존 확인: http://localhost:8000/api/health
 - 준비 상태: http://localhost:8000/api/ready
 
-`/api/health`는 API 프로세스 생존만 확인하고, Compose의 웹 컨테이너는 이 경로가 응답한 뒤 시작합니다. `/api/ready`는 DB와 pgvector 연결을 확인하고, Ollama 버전/지정 모델 설치 여부 및 짧은 생성·임베딩 요청을 확인합니다. 여러 탭의 동시 준비 확인은 20초간 공유하며, `?force=true`를 붙이면 캐시를 건너뛰어 다시 검사합니다. 임베딩 차원이 768이 아니면 정상으로 표시하지 않습니다. 검색 API `/api/search`는 `vector`, `keyword`, `hybrid` 방식을 제공하며, 답변 API `/api/chat`는 vector 검색 근거만 사용합니다. 하이브리드는 키워드·벡터 순위를 RRF(k=60)로 결합합니다. 의미 검색 결과는 `MAX_COSINE_DISTANCE` 경계 밖의 구간을 화면에 노출하지 않으며, 하이브리드 검색은 질문 단어의 절반 이상이 일치하는 구간을 이 경계와 별도로 보존합니다. 한 단어만 우연히 겹치는 결과가 검색 근거처럼 보이는 일을 줄이기 위한 기준입니다. 결과에는 단어 일치 또는 내용 유사 표시를 붙여 검색 이유를 구분합니다. 키워드 검색은 문서에 실제로 일치하는 단어를 기준으로 보여줍니다. 문서의 명령문은 신뢰하지 않는 내용으로 전달하며, 출처는 검색 결과 ID와 대조해 서버가 구성합니다. 지정 모델이 없으면 다른 모델로 대체하지 않습니다. `OLLAMA_BASE_URL`은 `localhost`, loopback 주소 또는 Compose용 `host.docker.internal`만 허용해 모델 요청이 외부 호스트로 향하지 않도록 합니다.
+`/api/health`는 API 프로세스 생존만 확인하고, Compose의 웹 컨테이너는 이 경로가 응답한 뒤 시작합니다. 운영자용 `/api/ready`는 DB와 pgvector 연결을 확인하고, Ollama 버전/지정 모델 설치 여부 및 짧은 생성·임베딩 요청을 확인합니다. 여러 탭의 동시 준비 확인은 20초간 공유하며, `?force=true`를 붙이면 캐시를 건너뛰어 다시 검사합니다. 임베딩 차원이 768이 아니면 정상으로 표시하지 않습니다. 로그인한 웹 사용자는 상세 진단 대신 `/api/capabilities`에서 DB·지정 모델 설치 여부와 원본 다운로드 지원 여부만 확인합니다. 이 상태 확인은 모델 추론을 실행하지 않으며, 실제 검색·답변 요청에서 기능 오류를 최종 확인합니다. 검색 API `/api/search`는 `vector`, `keyword`, `hybrid` 방식을 제공하며, 답변 API `/api/chat`는 vector 검색 근거만 사용합니다. 하이브리드는 키워드·벡터 순위를 RRF(k=60)로 결합합니다. 의미 검색 결과는 `MAX_COSINE_DISTANCE` 경계 밖의 구간을 화면에 노출하지 않으며, 하이브리드 검색은 질문 단어의 절반 이상이 일치하는 구간을 이 경계와 별도로 보존합니다. 한 단어만 우연히 겹치는 결과가 검색 근거처럼 보이는 일을 줄이기 위한 기준입니다. 결과에는 단어 일치 또는 내용 유사 표시를 붙여 검색 이유를 구분합니다. 키워드 검색은 문서에 실제로 일치하는 단어를 기준으로 보여줍니다. 문서에 삽입된 명백한 모델 지시문은 답변 근거와 출처 발췌에서 제외하며, 출처는 검색 결과 ID와 대조해 서버가 구성합니다. `OLLAMA_KEEP_ALIVE` 기본값은 `30m`으로, 두 지정 모델이 질문 사이에 내려가 다시 로드되는 일을 줄입니다. 메모리 여유가 적은 컴퓨터에서는 `.env`에서 더 짧은 시간으로 조절할 수 있습니다. 지정 모델이 없으면 다른 모델로 대체하지 않습니다. `OLLAMA_BASE_URL`은 `localhost`, loopback 주소 또는 Compose용 `host.docker.internal`만 허용해 모델 요청이 외부 호스트로 향하지 않도록 합니다.
 
 여러 문서 주제를 한 번에 묻는 질문은 항목별로 근거를 확인하며, 한 항목이라도 근거가 부족하면 전체 답을 보류합니다. 질문 안에서 쉼표나 줄바꿈으로 나열한 주제 뒤에 공통 확인 기준을 붙인 경우에도 각 주제에 기준을 연결해 따로 검색합니다. 같은 주제의 속성을 연결한 표현은 한 질문으로 유지합니다. 서로 다른 연도에 같은 규정의 값이 다르면 연도 없는 질문을 보류하고, `/api/chat`의 `conflicting_sources`에 충돌한 두 원문을 별도로 반환합니다. 두 연도를 비교하는 질문은 연도별 근거와 답변 값을 대조합니다.
 
@@ -55,7 +68,9 @@ SMTP_FROM=문서담 <noreply@example.com>
 
 `start-app.ps1`의 로컬 실행은 `.env`의 카카오·SMTP 설정을 읽습니다. Compose도 같은 변수를 API에 전달합니다. SMTP를 설정하지 않아도 가입과 로그인은 사용할 수 있으며, 비밀번호 찾기 화면에서 복구 코드 방식으로 재설정할 수 있습니다. HTTPS로 배포할 때는 `AUTH_COOKIE_SECURE=true`로 설정하고 `APP_ORIGIN`을 웹 주소에 맞춰 주세요.
 
-웹은 문서 목록과 준비 상태를 별도로 불러옵니다. `/api/ready`가 로컬 모델에 실제 요청을 보내기 때문에, 페이지 진입과 사용자의 재시도 때만 모델 준비 확인을 실행합니다. 문서 목록을 먼저 표시해 모델 점검이 화면 로딩을 막지 않게 했습니다.
+웹은 문서 목록과 로그인 사용자용 기능 상태를 별도로 불러옵니다. `/api/capabilities`는 모델 목록만 확인하므로 페이지 진입을 추론 요청으로 지연시키지 않습니다. 운영자는 API 컨테이너 내부에서 `/api/ready`로 모델의 실제 동작을 검사합니다.
+
+답변 아래의 평가 버튼은 `/api/answer-feedback`에 도움 여부, 선택한 문제 유형, 질문·답변 요약과 표시된 근거 구간 ID를 저장합니다. 평가는 로그인 계정에 연결되며 원문 파일 전체를 복제하지 않습니다. 계정 화면에서 본인 평가만 20개씩 불러와 확인·삭제할 수 있고, 다른 계정의 기록에는 접근할 수 없습니다. 제출은 계정별 시간당 60개로 제한합니다.
 
 ## Docker를 쓸 수 없는 PC에서 웹과 API 한 번에 실행
 
@@ -104,7 +119,7 @@ npm run dev
 
 ## 회귀 테스트
 
-저장소 루트에서 웹 회귀 테스트와 API 테스트를 각각 실행할 수 있습니다. 웹은 여러 문서 비교 답변, 정확한 시각 부재 안내, 내부 인용 표식 제거를 확인합니다. API는 가까운 검색 후보의 무관한 시각 규칙이 보류를 막지 않는지, 출장비 신청 표현이 정산 기한 근거로 연결되는지와 근거 없는 기한 추측을 차단하는지 검사합니다. 격리한 임시 SQLite에서 업로드·중복 차단·목록·상세·원본 받기·삭제 흐름, 클라이언트 파일 경로 제거와 잘못된 파일 거절도 확인합니다. PDF·DOCX·TXT 추출, 페이지·제목 위치 보존, 청크 분할과 텍스트가 없는 스캔 PDF 안내도 검사합니다. PDF와 DOCX는 메모리에서 만들고, 업로드 테스트의 DB와 파일은 임시 폴더에서 정리해 실제 자료실을 바꾸지 않습니다. 로컬 API 테스트는 저장소 루트에서 `.venv`의 Python 환경을 사용합니다.
+저장소 루트에서 웹 회귀 테스트와 API 테스트를 각각 실행할 수 있습니다. 웹은 여러 문서 비교 답변, 정확한 시각 부재 안내, 내부 인용 표식 제거를 확인합니다. API는 가까운 검색 후보의 무관한 시각 규칙이 보류를 막지 않는지, 출장비 신청 표현이 정산 기한 근거로 연결되는지와 근거 없는 기한 추측을 차단하는지 검사합니다. 격리한 임시 SQLite에서 업로드·중복 차단·목록·상세·원본 받기·삭제 흐름, 클라이언트 파일 경로 제거와 잘못된 파일 거절도 확인합니다. PDF·DOCX·TXT 추출, 페이지·제목 위치 보존, 청크 분할과 로컬 OCR 성공·실패, 빈 OCR 페이지 거절과 게시 전후 추출 내용 일치도 검사합니다. PDF와 DOCX는 메모리에서 만들고, 업로드 테스트의 DB와 파일은 임시 폴더에서 정리해 실제 자료실을 바꾸지 않습니다. 로컬 API 테스트는 저장소 루트에서 `.venv`의 Python 환경을 사용합니다.
 
 ```powershell
 npm --prefix web test
@@ -123,7 +138,8 @@ API 응답 정리도 별도로 확인할 수 있습니다.
 - 검색 기록은 계정별 브라우저에 최대 20개까지 보관합니다. 저장 공간을 사용할 수 있으면 다음 방문에도 이어지며, 브라우저 저장이 막힌 경우에는 현재 탭에서만 유지됩니다. 검색 기록 화면에서 질문·문서 이름을 검색하거나 답변·문서 검색 유형으로 좁힐 수 있고, 기록은 직접 지우거나 브라우저 데이터 삭제로 정리할 수 있습니다. 즐겨찾기와 최근 문서도 계정별 브라우저 저장소를 사용하며, 같은 브라우저의 다른 탭과 변경 내용을 동기화합니다.
 - 문서가 등록되면 검색 홈을 문서 목록·업로드와 질문·답변이 이어지는 작업 공간으로 구성하고, 좁은 화면에서는 두 영역을 전환합니다. 전체 문서 필터와 관리 기능은 별도 문서함에서 제공합니다.
 - 추출된 제목으로 문서 주제 바로가기를 제공하며, 주제를 누르면 해당 문서 범위를 선택하고 핵심 내용·근거를 묻는 질문 문장을 입력란에 채웁니다. 최근 문서와 즐겨찾기의 제목으로 검색 질문 예시도 구성해, 예시 클릭 시 문서 범위와 질문이 함께 설정됩니다. 모바일에서는 최근 문서와 즐겨찾기 목록 아래의 주제를 접어 두고 필요할 때 펼칠 수 있습니다. 문서함 행의 돋보기로도 상세 화면을 거치지 않고 문서 범위를 고를 수 있습니다.
-- PDF, DOCX, TXT와 최대 20 MB 제한 검증
+- PDF, DOCX, TXT와 최대 20 MB 업로드 제한, PDF 300쪽·추출 텍스트 100만 자·검색 구간 2,000개 상한 검증
+- DOCX 내부 항목 1,000개·압축 해제 크기 128 MB·XML 16 MB 상한 검증
 - 여러 파일 업로드를 순차 처리하고, 현재 파일·경과 시간·파일별 처리 결과 표시; 파일 처리 응답이 10분간 없으면 등록 여부를 다시 확인하도록 안내
 - PDF 페이지별 텍스트 추출, 원문 순서를 유지하는 DOCX 본문·표와 제목 정보, UTF-8 TXT 추출
 - 텍스트가 포함된 PDF 지원; 스캔 이미지 PDF의 OCR은 미지원

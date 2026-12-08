@@ -1,0 +1,84 @@
+{
+  "corpus": "self-authored synthetic TXT pair",
+  "model": "qwen3:4b-instruct",
+  "expected_change_count": 2,
+  "actual_change_count": 2,
+  "changes": [
+    {
+      "kind": "value_changed",
+      "section": "수도권 숙박비",
+      "before": "국내 출장 시 수도권 숙박비는 1박 100,000원 이내로 신청합니다.",
+      "after": "국내 출장 시 수도권 숙박비는 1박 120,000원 이내로 신청합니다.",
+      "before_index": 1,
+      "after_index": 1,
+      "before_values": [
+        "100,000원"
+      ],
+      "after_values": [
+        "120,000원"
+      ]
+    },
+    {
+      "kind": "value_changed",
+      "section": "출장비 정산",
+      "before": "출장자는 출장 종료 후 7일 이내에 영수증을 첨부하여 비용 시스템에서 정산을 신청합니다.",
+      "after": "출장자는 출장 종료 후 5일 이내에 영수증을 첨부하여 비용 시스템에서 정산을 신청합니다.",
+      "before_index": 2,
+      "after_index": 2,
+      "before_values": [
+        "7일"
+      ],
+      "after_values": [
+        "5일"
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "question": "수도권 숙박비는 얼마인가요?",
+      "before": {
+        "status": "answered",
+        "answer": "1박 100,000원 이내",
+        "source": {
+          "index": 1,
+          "section": "수도권 숙박비",
+          "quote": "국내 출장 시 수도권 숙박비는 1박 100,000원 이내로 신청합니다."
+        }
+      },
+      "after": {
+        "status": "answered",
+        "answer": "1박 120,000원 이내",
+        "source": {
+          "index": 1,
+          "section": "수도권 숙박비",
+          "quote": "국내 출장 시 수도권 숙박비는 1박 120,000원 이내로 신청합니다."
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "출장비 정산은 언제까지 신청해야 하나요?",
+      "before": {
+        "status": "answered",
+        "answer": "출장 종료 후 7일 이내",
+        "source": {
+          "index": 2,
+          "section": "출장비 정산",
+          "quote": "출장자는 출장 종료 후 7일 이내에 영수증을 첨부하여 비용 시스템에서 정산을 신청합니다."
+        }
+      },
+      "after": {
+        "status": "answered",
+        "answer": "출장 종료 후 5일 이내",
+        "source": {
+          "index": 2,
+          "section": "출장비 정산",
+          "quote": "출장자는 출장 종료 후 5일 이내에 영수증을 첨부하여 비용 시스템에서 정산을 신청합니다."
+        }
+      },
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "elapsed_seconds": 4.21
+}

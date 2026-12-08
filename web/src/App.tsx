@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, FileText, FileUp, RefreshCw, Search, BookOpen, ArrowUpRight, ArrowDownLeft, ChevronRight, Plus, Star, X, UserRound, History as HistoryIcon, Bookmark, MoreHorizontal, Info, ShieldCheck, RotateCcw } from 'lucide-react'
+import { AlertCircle, FileText, FileUp, RefreshCw, Search, BookOpen, ArrowRight, ArrowUpRight, ArrowDownLeft, ChevronRight, Plus, Star, X, UserRound, History as HistoryIcon, Bookmark, MoreHorizontal, Info, ShieldCheck, RotateCcw } from 'lucide-react'
 import { countSearchableDocumentChunks, getDocumentChunkSummary, getDocumentLifecycle } from './documentStatus'
 import DocumentLibrary from './components/DocumentLibrary'
+import DocumentRequestsPage from './components/DocumentRequestsPage'
+import AdminDocumentsPage from './components/AdminDocumentsPage'
+import AdminHomePage from './components/AdminHomePage'
 import DocumentDetail from './components/DocumentDetail'
 import WorkspaceDocumentContext, { SelectedDocumentContext, WorkspaceDocumentTopics } from './components/WorkspaceDocumentContext'
 import ProjectOverview from './components/ProjectOverview'
+import PortfolioDemoPage from './components/PortfolioDemoPage'
 import SearchResults from './components/SearchResults'
 import { cleanAnswerText } from './cleanAnswerText'
 import DeleteConfirmDialog from './components/DeleteConfirmDialog'
@@ -16,6 +20,7 @@ import ActivityPage, { type ActivityFilters } from './components/ActivityPage'
 import AccountPage from './components/AccountPage'
 import FavoritesPage from './components/FavoritesPage'
 import SavedEvidencePage, { type SavedEvidenceView } from './components/SavedEvidencePage'
+import WorkGuidesPage from './components/WorkGuidesPage'
 import RecentSavedEvidence from './components/RecentSavedEvidence'
 import { loadRecentSearches as loadStoredRecentSearches, mergeRestoredRecentSearches, saveRecentSearches } from './recentSearchStorage.mjs'
 import { loadSavedEvidence, savedEvidenceKey } from './savedEvidenceStorage.mjs'
@@ -28,23 +33,10 @@ import { savedSourceAvailability as resolveSavedSourceAvailability } from './doc
 import { isImeCompositionEvent, shouldClearSearchOnEscape } from './keyboardInput.mjs'
 import { createTextQueryMatcher } from './textQuery.mjs'
 import { documentUrl, isPlainLeftClick } from './documentLinks.mjs'
-
-type AppPage = 'search' | 'documents' | 'detail' | 'about' | 'guide' | 'activity' | 'account' | 'favorites' | 'saved'
-
-function pageForPath(path: string): AppPage {
-  if (path.startsWith('/documents/')) return 'detail'
-  if (path === '/documents') return 'documents'
-  if (path === '/about') return 'about'
-  if (path === '/guide') return 'guide'
-  if (path === '/activity') return 'activity'
-  if (path === '/account') return 'account'
-  if (path === '/favorites') return 'favorites'
-  if (path === '/saved') return 'saved'
-  return 'search'
-}
+import { normalizedPath, pageForPath, type AppPage } from './routePage.mjs'
 
 const API = import.meta.env.VITE_API_URL ?? ''
-type Ready = { database: { available: boolean; pgvector: boolean; backend?: string; error?: string }; ollama: { available: boolean; version: string | null; error: string | null }; models: { chat: { name: string; installed: boolean; functional: boolean }; embedding: { name: string; installed: boolean; functional: boolean; dimensions: number | null } }; retrieval?: { max_cosine_distance?: number } }
+type Ready = { database: { available: boolean }; ollama: { available: boolean }; models: { chat: { available: boolean }; embedding: { available: boolean } }; retrieval?: { max_cosine_distance?: number }; original_download: boolean }
 type UploadProgress = { current: number; total: number; filename: string; elapsedSeconds: number }
 type SearchMode = 'vector' | 'keyword' | 'hybrid'
 type RecentSearch = { query: string; mode: SearchMode; view: SearchHistoryView; documentId: string | null; createdAt?: number }
@@ -55,6 +47,19 @@ const RECENT_SEARCHES_KEY = (userId: string) => `munsodam.${userId}.recent-searc
 const DETAIL_CHUNK_PAGE_SIZE = 40
 const DOCUMENT_UPLOAD_TIMEOUT_MS = 10 * 60 * 1000
 const DOCUMENT_UPLOAD_TIMEOUT_MESSAGE = '문서 처리 응답이 10분 동안 오지 않았어요. 문서함을 새로고침해 등록 여부를 확인한 뒤 다시 시도해 주세요.'
+
+function isDocumentDiscoveryQuery(value: string) {
+  const hasDocument = /문서|자료|파일|원문|규정|지침/.test(value)
+  const asksToFind = /찾|검색|보여|목록|열어|어디|어떤\s*(?:문서|자료|파일)|무슨\s*(?:문서|자료|파일)|관련\s*(?:문서|자료|파일)|문서가?\s*(?:있나요|있나|있는지)/.test(value)
+    || isFullDocumentQuery(value)
+  return hasDocument && asksToFind
+}
+
+function isFullDocumentQuery(value: string) {
+  return /문서|자료|파일|원문|규정|지침/.test(value)
+    && /전체|전부|통으로|통째로/.test(value)
+    && /보여|달|줘|주|받|다운|내려|열/.test(value)
+}
 const EXAMPLE_CORPUS_FILES = ['HR-01.txt', 'EXP-01.txt', 'IT-01.txt']
 const EXAMPLE_QUESTIONS = [
   { label: '한 문서', filenames: ['EXP-01.txt'], question: '출장 정산은 언제까지야?', directAnswer: true },
@@ -177,6 +182,7 @@ function friendlyError(error: unknown, fallback: string): string {
 
 function App() {
   const { user, logout } = useAuth()
+  const canManageDocuments = user.role !== 'member' && !user.shared_library
   const searchShortcutLabel = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
   const [documents, setDocuments] = useState<Doc[]>([])
   const documentDisplayNames = useMemo(() => createDocumentDisplayNames(documents), [documents])
@@ -254,6 +260,7 @@ function App() {
   const mobileNavMoreRef = useRef<HTMLDetailsElement>(null)
   const detailRequestRef = useRef(0)
   const searchRequestRef = useRef(0)
+  const answerContextRef = useRef('')
   const searchBusyRef = useRef(false)
   const documentsRequestRef = useRef(0)
   const previousPageRef = useRef(page)
@@ -503,13 +510,15 @@ function App() {
   const checkReadiness = useCallback(async (force = false) => {
     if (!readinessRequestRef.current) {
       readinessRequestRef.current = (async () => {
-        const response = await fetchInteractiveRequest(`${API}/api/ready${force ? '?force=true' : ''}`, {}, 120_000)
+        const response = await fetchInteractiveRequest(`${API}/api/capabilities${force ? '?force=true' : ''}`, {}, 30_000)
         if (!response.ok) throw new Error('문서 기능을 준비하지 못했어요. 잠시 후 다시 시도해 주세요.')
         return await readApiResponse(response) as Ready
       })()
     }
     try {
-      setReady(await readinessRequestRef.current)
+      const capabilities = await readinessRequestRef.current
+      setReady(capabilities)
+      setOriginalDownloadAvailable(capabilities.original_download)
       setApiReachable(true)
     } catch {
       setApiReachable(false)
@@ -532,27 +541,30 @@ function App() {
   }, [checkReadiness, refreshDocuments])
 
   useEffect(() => {
-    let active = true
-    void fetch(`${API}/openapi.json`)
-      .then(response => response.ok ? readApiResponse(response) : null)
-      .then(spec => {
-        if (active) setOriginalDownloadAvailable(Boolean(spec?.paths?.['/api/documents/{document_id}/file']))
-      })
-      .catch(() => { if (active) setOriginalDownloadAvailable(false) })
-    return () => { active = false }
-  }, [])
-
-  useEffect(() => {
     const titles = {
       search: resultQuery ? (resultView === 'answer' ? '검색 답변' : '검색 결과') : '문서 검색',
-      documents: '내 문서',
+      documents: '자료실',
+      requests: '내 등록 요청',
+      'request-new': '문서 등록 요청',
+      'request-detail': '요청 상세',
+      'admin-home': '관리자 홈',
+      'admin-requests': '검수 대기함',
+      'admin-request-detail': '문서 검수',
+      'admin-legacy': '기존 문서 재검토',
+      'admin-documents': '게시 문서 관리',
+      'work-guides': '내 업무 가이드',
+      'work-guides-new': '새 업무 가이드',
+      'work-guide-detail': '업무 가이드 진행',
+      'admin-work-guides': '업무 가이드 검수',
       detail: selectedDocument?.filename ?? '문서 내용',
       about: '프로젝트 소개',
+      demo: '규정 개정 시연',
       guide: '사용 안내',
       activity: '검색 기록',
       account: '계정 관리',
       favorites: '즐겨찾기',
       saved: '저장한 근거',
+      notfound: '페이지를 찾을 수 없음',
     }
     document.title = `${titles[page]} · 문서담`
   }, [page, selectedDocument?.filename, resultQuery, resultView])
@@ -667,7 +679,7 @@ function App() {
 
   useEffect(() => {
     const syncRoute = async () => {
-      const detailMatch = location.pathname.match(/^\/documents\/([^/]+)$/)
+      const detailMatch = normalizedPath(location.pathname).match(/^\/documents\/([^/]+)$/)
       if (detailMatch) {
         const hasChunkAnchor = location.hash.startsWith('#chunk-')
         const chunkMatch = location.hash.match(/^#chunk-(\d+)$/)
@@ -735,7 +747,7 @@ function App() {
     return () => window.removeEventListener('popstate', handlePopState)
   }, [])
 
-  function navigate(nextPage: Exclude<AppPage, 'detail'>, replaceHistory = false, searchEntryOverride?: SearchHistoryEntry | null) {
+  function navigate(nextPage: Exclude<AppPage, 'detail' | 'notfound'>, replaceHistory = false, searchEntryOverride?: SearchHistoryEntry | null) {
     detailRequestRef.current += 1
     const returningFromDocument = page === 'detail' && nextPage === 'search' && documentReturnPageRef.current === 'search'
     if (returningFromDocument) {
@@ -747,7 +759,7 @@ function App() {
       detailReturnScrollTopRef.current = null
       detailReturnSourceIdRef.current = null
     }
-    const nextPath = ({ search: '/', documents: '/documents', guide: '/guide', about: '/about', activity: '/activity', account: '/account', favorites: '/favorites', saved: '/saved' } as const)[nextPage]
+    const nextPath = ({ search: '/', documents: '/documents', requests: '/requests', 'request-new': '/requests/new', 'request-detail': '/requests', 'admin-home': '/admin', 'admin-requests': '/admin/requests', 'admin-request-detail': '/admin/requests', 'admin-legacy': '/admin/legacy-documents', 'admin-documents': '/admin/documents', 'work-guides': '/work-guides', 'work-guides-new': '/work-guides/new', 'admin-work-guides': '/admin/work-guide-templates', 'work-guide-detail': '/work-guides', guide: '/guide', about: '/about', demo: '/demo', activity: '/activity', account: '/account', favorites: '/favorites', saved: '/saved' } as const)[nextPage]
     const searchEntry = nextPage === 'search'
       ? searchEntryOverride === undefined
         ? resultQuery ? { query: resultQuery, mode: resultMode, view: resultView, documentId: resultDocumentId } : null
@@ -773,6 +785,7 @@ function App() {
 
   function prepareQuestion(documentId: string | null, initialQuery = '') {
     searchRequestRef.current += 1
+    answerContextRef.current = ''
     setQuery(initialQuery)
     setSearchDocumentId(documentId)
     setResultQuery('')
@@ -845,15 +858,17 @@ function App() {
     setBusy(true); setNotice(''); setDuplicateUploads([]); navigate('documents')
     const outcomes: string[] = [...rejectedFiles]
     const duplicateTargets: Array<{ id: string; filename: string }> = []
-    let searchableUploadAdded = false
     setUploadedDocumentsSearchable(false)
     for (const [index, file] of uploadableFiles.entries()) {
       setUploadProgress({ current: index + 1, total: uploadableFiles.length, filename: file.name, elapsedSeconds: 0 })
       setNotice(`${uploadableFiles.length}개 중 ${index + 1}번째 파일을 처리하고 있습니다 · ${file.name}`)
-      const body = new FormData(); body.append('file', file)
+      const body = new FormData()
+      body.append('file', file)
+      body.append('title', file.name)
+      body.append('reason', '관리자가 직접 제출한 자료입니다. 게시 전 원본과 공개 범위를 검수합니다.')
       try {
         const response = await fetchInteractiveRequest(
-          `${API}/api/documents`,
+          `${API}/api/document-requests`,
           { method: 'POST', body },
           DOCUMENT_UPLOAD_TIMEOUT_MS,
           DOCUMENT_UPLOAD_TIMEOUT_MESSAGE,
@@ -869,14 +884,11 @@ function App() {
           continue
         }
         if (!response.ok) throw new Error(apiMessage(result, '업로드에 실패했습니다.'))
-        if (result.status === 'completed' && result.index_status === 'ready') searchableUploadAdded = true
-        const uploadSummary = result.status === 'completed' && result.index_status === 'ready'
-          ? `검색 구간 ${result.chunk_count}개`
-          : getDocumentChunkSummary(result)
-        outcomes.push(result.status === 'failed' ? `읽지 못했어요 · ${file.name}: ${result.error_message}` : result.index_status === 'failed' ? `내용은 읽었지만 검색 준비가 필요해요 · ${file.name}: ${result.error_message}` : `추가했어요 · ${file.name} · ${uploadSummary}`)
+        outcomes.push(`검수 요청 접수 · ${file.name}`)
       } catch (error) { outcomes.push(`실패 · ${file.name}: ${friendlyError(error, '업로드 중 오류가 발생했습니다.')}`) }
     }
-    await refreshDocuments(); setUploadProgress(null); setDuplicateUploads(duplicateTargets); setUploadedDocumentsSearchable(searchableUploadAdded); setBusy(false); setNotice(outcomes.join('\n') || '처리할 파일이 없습니다.')
+    await refreshDocuments(); setUploadProgress(null); setDuplicateUploads(duplicateTargets); setUploadedDocumentsSearchable(false); setBusy(false); setNotice(outcomes.join('\n') || '처리할 파일이 없습니다.')
+    if (user.role === 'admin' && outcomes.some(outcome => outcome.startsWith('검수 요청 접수'))) navigate('admin-requests')
     if (inputRef.current) inputRef.current.value = ''
   }
 
@@ -889,7 +901,6 @@ function App() {
     setBusy(true); setNotice(''); setDuplicateUploads([]); navigate('documents')
     const outcomes: string[] = []
     const duplicateTargets: Array<{ id: string; filename: string }> = []
-    let searchableDemoAdded = false
     for (const [index, filename] of pending.entries()) {
       setUploadProgress({ current: index + 1, total: pending.length, filename, elapsedSeconds: 0 })
       setNotice(`예시 문서를 등록하고 있습니다 · ${filename}`)
@@ -897,9 +908,12 @@ function App() {
         const sampleResponse = await fetch(`/demo-documents/${filename}`)
         if (!sampleResponse.ok) throw new Error('예시 파일을 불러오지 못했습니다.')
         const file = new File([await sampleResponse.blob()], filename, { type: 'text/plain' })
-        const body = new FormData(); body.append('file', file)
+        const body = new FormData()
+        body.append('file', file)
+        body.append('title', filename)
+        body.append('reason', '가상 예시 문서입니다. 기능 확인을 위해 등록하며, 공식 자료가 아니므로 관리자가 게시 여부를 검토해야 합니다.')
         const response = await fetchInteractiveRequest(
-          `${API}/api/documents`,
+          `${API}/api/document-requests`,
           { method: 'POST', body },
           DOCUMENT_UPLOAD_TIMEOUT_MS,
           DOCUMENT_UPLOAD_TIMEOUT_MESSAGE,
@@ -911,18 +925,11 @@ function App() {
           continue
         }
         if (!response.ok) throw new Error(apiMessage(result, '등록에 실패했습니다.'))
-        if (result.status === 'completed' && result.index_status === 'ready') searchableDemoAdded = true
-        const uploadSummary = result.status === 'completed' && result.index_status === 'ready'
-          ? `검색 구간 ${result.chunk_count}개`
-          : getDocumentChunkSummary(result)
-        outcomes.push(result.status === 'failed'
-          ? `읽지 못했어요 · ${filename}: ${result.error_message}`
-          : result.index_status === 'failed'
-            ? `내용은 읽었지만 검색 준비가 필요해요 · ${filename}: ${result.error_message}`
-            : `추가했어요 · ${filename} · ${uploadSummary}`)
+        outcomes.push(`검수 요청 접수 · ${filename}`)
       } catch (error) { outcomes.push(`실패 · ${filename}: ${friendlyError(error, '예시 문서 등록 중 오류가 발생했습니다.')}`) }
     }
-    await refreshDocuments(); setUploadProgress(null); setDuplicateUploads(duplicateTargets); setUploadedDocumentsSearchable(searchableDemoAdded); setBusy(false); setNotice(`가상 예시 문서 · 실제 사내 자료가 아닙니다\n${outcomes.join('\n')}`)
+    await refreshDocuments(); setUploadProgress(null); setDuplicateUploads(duplicateTargets); setUploadedDocumentsSearchable(false); setBusy(false); setNotice(`가상 예시 문서 · 실제 사내 자료가 아닙니다\n${outcomes.join('\n')}`)
+    if (user.role === 'admin' && outcomes.some(outcome => outcome.startsWith('검수 요청 접수'))) navigate('admin-requests')
   }
 
   async function remove(doc: Doc) {
@@ -1231,38 +1238,42 @@ function App() {
   }
 
   async function searchFor(searchQuery: string, mode = searchMode, documentId = searchDocumentId) {
-    if (!searchQuery.trim() || busy && !searchBusyRef.current || databaseUnavailable || !canUseDocumentScope(documentId) || (mode !== 'keyword' && semanticSearchUnavailable)) return
+    if (!searchQuery.trim() || busy && !searchBusyRef.current || databaseUnavailable || !canUseDocumentScope(documentId)) return
     const normalizedQuery = searchQuery.trim()
+    const documentDiscovery = isDocumentDiscoveryQuery(normalizedQuery)
+    const effectiveMode = documentDiscovery ? semanticSearchUnavailable ? 'keyword' : 'hybrid' : mode
+    if (effectiveMode !== 'keyword' && semanticSearchUnavailable) return
     const requestId = ++searchRequestRef.current
-    recordSearchHistoryEntry(normalizedQuery, mode, 'results', documentId)
+    recordSearchHistoryEntry(normalizedQuery, effectiveMode, 'results', documentId)
     setQuery(normalizedQuery)
     setResultQuery(normalizedQuery)
-    setResultMode(mode)
+    setResultMode(effectiveMode)
     setResultView('results')
     setSearchDocumentId(documentId)
     setResultDocumentId(documentId)
-    setRecentSearches(current => addRecentSearch(current, normalizedQuery, mode, 'results', documentId))
+    setRecentSearches(current => addRecentSearch(current, normalizedQuery, effectiveMode, 'results', documentId))
     searchBusyRef.current = true
     setSearchPending('search')
-    setBusy(true); setChatResult(null); setChatError(''); setSearchFailed(false); setSearchMessage('문서에서 관련 내용을 찾고 있습니다…'); setResults([])
+    setBusy(true); setChatResult(null); setChatError(''); setSearchFailed(false); setSearchMessage(documentDiscovery ? '관련 문서를 찾고 있습니다…' : '문서에서 관련 내용을 찾고 있습니다…'); setResults([])
     try {
-      const response = await fetchInteractiveRequest(`${API}/api/search`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: normalizedQuery, top_k: 5, mode, document_id: documentId }) })
+      const response = await fetchInteractiveRequest(`${API}/api/search`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: normalizedQuery, top_k: documentDiscovery ? 10 : 5, mode: effectiveMode, document_id: documentId }) })
       const result = await readApiResponse(response)
       const currentEntry = readSearchHistoryEntry(window.history.state)
-      if (requestId !== searchRequestRef.current || !sameSearchHistoryEntry(currentEntry, { query: normalizedQuery, mode, view: 'results', documentId })) return
+      if (requestId !== searchRequestRef.current || !sameSearchHistoryEntry(currentEntry, { query: normalizedQuery, mode: effectiveMode, view: 'results', documentId })) return
       if (!response.ok) throw new Error(apiMessage(result, '검색에 실패했습니다.'))
       const relevanceLimit = ready?.retrieval?.max_cosine_distance ?? 0.68
       const retrieved = Array.isArray(result.results) ? result.results as SearchResult[] : []
-      const relevantResults = mode === 'vector'
+      const relevantResults = effectiveMode === 'vector'
         ? retrieved.filter(item => typeof item.cosine_distance !== 'number' || item.cosine_distance <= relevanceLimit)
-        : mode === 'hybrid'
+        : effectiveMode === 'hybrid'
           ? retrieved.filter(item => item.match_type === 'keyword' || item.cosine_distance == null || item.cosine_distance <= relevanceLimit)
           : retrieved
       setResults(relevantResults)
-      setSearchMessage(relevantResults.length ? `검색 결과 ${relevantResults.length}개 · ${mode === 'vector' ? '비슷한 내용' : mode === 'keyword' ? '정확한 단어' : '함께 찾기'}` : '관련 내용을 찾지 못했어요.')
+      const uniqueDocumentCount = new Set(relevantResults.map(item => item.document_id)).size
+      setSearchMessage(relevantResults.length ? documentDiscovery ? `관련 문서 ${uniqueDocumentCount}개` : `검색 결과 ${relevantResults.length}개 · ${effectiveMode === 'vector' ? '비슷한 내용' : effectiveMode === 'keyword' ? '정확한 단어' : '함께 찾기'}` : '관련 내용을 찾지 못했어요.')
     } catch (error) {
       const currentEntry = readSearchHistoryEntry(window.history.state)
-      if (requestId === searchRequestRef.current && sameSearchHistoryEntry(currentEntry, { query: normalizedQuery, mode, view: 'results', documentId })) {
+      if (requestId === searchRequestRef.current && sameSearchHistoryEntry(currentEntry, { query: normalizedQuery, mode: effectiveMode, view: 'results', documentId })) {
         setSearchFailed(true)
         setSearchMessage(friendlyError(error, '검색 중 오류가 발생했습니다.'))
       }
@@ -1291,12 +1302,17 @@ function App() {
   function changeSearchScope(documentId: string | null) {
     setSearchDocumentId(documentId)
     if (!resultQuery || busy || searchDraftChanged) return
-    if (resultView === 'answer') void askFor(resultQuery, searchMode, documentId)
+    if (resultView === 'answer') void askFor(resultQuery, searchMode, documentId, answerStyle, answerContextRef.current || null)
     else void searchFor(resultQuery, resultMode, documentId)
   }
 
-  async function askFor(searchQuery: string, historyMode = searchMode, documentId = searchDocumentId, style = answerStyle) {
-    if (!searchQuery.trim() || busy && !searchBusyRef.current || databaseUnavailable || !canUseDocumentScope(documentId) || answerUnavailable) return
+  async function askFor(searchQuery: string, historyMode = searchMode, documentId = searchDocumentId, style = answerStyle, contextQuery: string | null = null) {
+    if (!searchQuery.trim() || busy && !searchBusyRef.current || databaseUnavailable || !canUseDocumentScope(documentId)) return
+    if (isDocumentDiscoveryQuery(searchQuery)) {
+      await searchFor(searchQuery, 'hybrid', documentId)
+      return
+    }
+    if (answerUnavailable) return
     const normalizedQuery = searchQuery.trim()
     const requestId = ++searchRequestRef.current
     recordSearchHistoryEntry(normalizedQuery, historyMode, 'answer', documentId, true)
@@ -1311,12 +1327,17 @@ function App() {
     setSearchPending('answer')
     setBusy(true); setSearchMessage(''); setSearchFailed(false); setResults([]); setChatError(''); setChatResult(null); setCopyMessage('')
     try {
-      const response = await fetchInteractiveRequest(`${API}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: normalizedQuery, document_id: documentId, answer_style: style }) })
+      const response = await fetchInteractiveRequest(`${API}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: normalizedQuery, document_id: documentId, answer_style: style, ...(contextQuery ? { context_query: contextQuery } : {}) }) })
       const result = await readApiResponse(response)
       const currentEntry = readSearchHistoryEntry(window.history.state)
       if (requestId !== searchRequestRef.current || !sameSearchHistoryEntry(currentEntry, { query: normalizedQuery, mode: historyMode, view: 'answer', documentId })) return
       if (!response.ok) throw new Error(apiMessage(result, '답변을 만들지 못했습니다.'))
       setChatResult({ ...result, answer: cleanAnswerText(result.answer, normalizedQuery, result.sources ?? []) })
+      if (!result.clarification) {
+        const turns = (contextQuery || '').split('\n').filter(Boolean)
+        if (turns[turns.length - 1] !== normalizedQuery) turns.push(normalizedQuery)
+        answerContextRef.current = turns.slice(-3).join('\n').slice(-1200)
+      }
     } catch (error) {
       const currentEntry = readSearchHistoryEntry(window.history.state)
       if (requestId === searchRequestRef.current && sameSearchHistoryEntry(currentEntry, { query: normalizedQuery, mode: historyMode, view: 'answer', documentId })) {
@@ -1334,6 +1355,17 @@ function App() {
 
   async function ask() {
     await askFor(query)
+  }
+
+  function chooseClarification(refinedQuery: string) {
+    void askFor(refinedQuery, searchMode, resultDocumentId, answerStyle, answerContextRef.current || null)
+  }
+
+  function askFollowUp(followUpQuery: string) {
+    const style = /자세히|상세히|구체적으로/u.test(followUpQuery) ? 'detailed'
+      : /간단히|짧게|요점만/u.test(followUpQuery) ? 'concise' : answerStyle
+    setAnswerStyle(style)
+    void askFor(followUpQuery, searchMode, resultDocumentId, style, answerContextRef.current || null)
   }
 
   function canRepeatRecentSearch(item: RecentSearch) {
@@ -1441,8 +1473,8 @@ function App() {
     doc.id === historyEntryForRestore.documentId && getDocumentLifecycle(doc.status, doc.index_status) === 'searchable',
   )
   const historyDatabaseAvailable = apiReachable !== false && ready?.database.available !== false
-  const historySemanticSearchAvailable = apiReachable !== false && (!ready || ready.ollama.available && ready.models.embedding.functional)
-  const historyAnswerAvailable = historySemanticSearchAvailable && (!ready || ready.models.chat.functional)
+  const historySemanticSearchAvailable = apiReachable !== false && (!ready || ready.ollama.available && ready.models.embedding.available)
+  const historyAnswerAvailable = historySemanticSearchAvailable && (!ready || ready.models.chat.available)
 
   useEffect(() => {
     const browserHistoryChanged = restoredHistoryRevisionRef.current !== historyRevision
@@ -1530,10 +1562,10 @@ function App() {
   }
 
   const databaseUnavailable = apiReachable === false || !!ready && !ready.database.available
-  const semanticSearchUnavailable = apiReachable === false || !!ready && (!ready.ollama.available || !ready.models.embedding.functional)
-  const answerUnavailable = semanticSearchUnavailable || !!ready && !ready.models.chat.functional
+  const semanticSearchUnavailable = apiReachable === false || !!ready && (!ready.ollama.available || !ready.models.embedding.available)
+  const answerUnavailable = semanticSearchUnavailable || !!ready && !ready.models.chat.available
   const setupRequired = apiReachable === false || !!ready && (
-    !ready.database.available || !ready.ollama.available || !ready.models.chat.functional || !ready.models.embedding.functional
+    !ready.database.available || !ready.ollama.available || !ready.models.chat.available || !ready.models.embedding.available
   )
   const isEmptyDocumentsLoadError = page === 'search' && !!documentsError && documents.length === 0 && !setupRequired
   useEffect(() => {
@@ -1569,14 +1601,14 @@ function App() {
       ? '문서함을 잠시 사용할 수 없어요. 조금 뒤 다시 확인해 주세요.'
       : ready && !ready.ollama.available
         ? '지금은 문서에 적힌 단어 그대로 찾을 수 있어요. 비슷한 내용 찾기와 답변은 잠시 후 다시 이용해 주세요.'
-        : ready && !ready.models.embedding.functional
+        : ready && !ready.models.embedding.available
           ? '지금은 문서에 적힌 단어 그대로 찾을 수 있어요. 비슷한 내용 찾기와 답변은 잠시 후 다시 이용해 주세요.'
-          : ready && !ready.models.chat.functional
+          : ready && !ready.models.chat.available
             ? '문서 검색은 계속 이용할 수 있어요. 답변 기능은 잠시 후 다시 이용해 주세요.'
             : '문서 검색을 준비하고 있습니다. 잠시 뒤 다시 확인해 주세요.'
   const selectedSearchDocumentAvailable = canUseDocumentScope(searchDocumentId)
   const searchDisabled = busy || !query.trim() || databaseUnavailable || !selectedSearchDocumentAvailable || (searchMode !== 'keyword' && semanticSearchUnavailable)
-  const answerDisabled = busy || !query.trim() || databaseUnavailable || !selectedSearchDocumentAvailable || answerUnavailable
+  const answerDisabled = busy || !query.trim() || databaseUnavailable || !selectedSearchDocumentAvailable || answerUnavailable && !isDocumentDiscoveryQuery(query)
   const alternativeSearchMode: SearchMode | null = semanticSearchUnavailable
     ? resultMode === 'keyword' ? null : 'keyword'
     : resultMode === 'hybrid' ? 'keyword' : 'hybrid'
@@ -1855,10 +1887,16 @@ function App() {
   const favoritesNavigationActive = page === 'favorites' || page === 'detail' && documentReturnPageRef.current === 'favorites'
   const moreMenuPageLabel = page === 'saved' || page === 'detail' && documentReturnPageRef.current === 'saved'
     ? '저장한 근거'
+    : page === 'requests' || page === 'request-new' || page === 'request-detail'
+      ? '내 등록 요청'
+    : page === 'admin-home' || page === 'admin-requests' || page === 'admin-request-detail' || page === 'admin-legacy' || page === 'admin-documents' || page === 'admin-work-guides'
+        ? '문서 검수'
     : page === 'activity'
       ? '검색 기록'
       : page === 'guide'
         ? '사용 안내'
+        : page === 'demo'
+          ? '시연 보기'
         : page === 'about'
           ? '프로젝트 소개'
           : null
@@ -1868,8 +1906,11 @@ function App() {
     <header className="topbar">
       <a className="brand" href="/" aria-label="문서담 홈"><span className="brand-mark"><svg viewBox="0 0 40 40" aria-hidden="true"><path className="brand-sheet-back" d="M8.5 11h15l6 6v16H8.5z"/><path className="brand-sheet-front" d="M13 7h11l7 7v18H13z"/><path className="brand-fold" d="M24 7v7h7"/><path className="brand-lines" d="M17 20h10M17 24h10M17 28h6"/></svg></span><span className="brand-name">문서담 <small>사내 자료실</small></span></a>
       <nav className="main-nav" aria-label="주 메뉴">
-        <a href="/" className={searchNavigationActive ? 'active' : ''} aria-current={searchNavigationActive ? 'page' : undefined} onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('search') } }}>문서 검색</a>
-        <a href="/documents" className={documentsNavigationActive ? 'active' : ''} aria-current={documentsNavigationActive ? 'page' : undefined} onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('documents') } }}>내 문서 <span>{documents.length}</span></a>
+        <a href="/" className={searchNavigationActive ? 'active' : ''} aria-current={searchNavigationActive ? 'page' : undefined} onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('search') } }}>AI에게 질문</a>
+        <a href="/documents" className={documentsNavigationActive ? 'active' : ''} aria-current={documentsNavigationActive ? 'page' : undefined} onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('documents') } }}>자료실 <span>{documents.length}</span></a>
+        <a href="/work-guides" className={page.startsWith('work-guide') || page === 'admin-work-guides' ? 'active' : ''} aria-current={page.startsWith('work-guide') || page === 'admin-work-guides' ? 'page' : undefined} onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('work-guides') } }}>업무 가이드</a>
+        <a href="/requests" className={page === 'requests' || page === 'request-new' || page === 'request-detail' ? 'active' : ''} aria-current={page === 'requests' || page === 'request-new' || page === 'request-detail' ? 'page' : undefined} onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('requests') } }}>내 요청</a>
+        {user.role === 'admin' && <a href="/admin" className={page === 'admin-home' || page === 'admin-requests' || page === 'admin-request-detail' || page === 'admin-legacy' || page === 'admin-documents' || page === 'admin-work-guides' ? 'active' : ''} aria-current={page === 'admin-home' || page === 'admin-requests' || page === 'admin-request-detail' || page === 'admin-legacy' || page === 'admin-documents' || page === 'admin-work-guides' ? 'page' : undefined} onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('admin-home') } }}>관리자</a>}
         <a href="/favorites" className={favoritesNavigationActive ? 'active' : ''} aria-current={favoritesNavigationActive ? 'page' : undefined} onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('favorites') } }}>즐겨찾기</a>
         <a href="/saved" className={`mobile-nav-overflow-link ${page === 'saved' || page === 'detail' && documentReturnPageRef.current === 'saved' ? 'active' : ''}`} aria-current={page === 'saved' || page === 'detail' && documentReturnPageRef.current === 'saved' ? 'page' : undefined} title="저장한 근거" onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('saved') } }}><Bookmark size={14}/> 저장 근거{savedEvidence.length > 0 && <span className="nav-saved-count">{savedEvidence.length > 99 ? '99+' : savedEvidence.length}</span>}</a>
         <a href="/activity" className={`mobile-nav-overflow-link ${page === 'activity' ? 'active' : ''}`} aria-current={page === 'activity' ? 'page' : undefined} onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('activity') } }}><HistoryIcon size={14}/> 검색 기록</a>
@@ -1878,20 +1919,23 @@ function App() {
           <div className="mobile-nav-more-menu" onClick={event => {
             const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-page]')
             if (!anchor || !isPlainLeftClick(event)) return
-            const destination = anchor.dataset.page as Exclude<AppPage, 'detail'> | undefined
+            const destination = anchor.dataset.page as Exclude<AppPage, 'detail' | 'notfound'> | undefined
             if (!destination) return
             event.preventDefault()
             navigate(destination)
             event.currentTarget.closest('details')?.removeAttribute('open')
           }}>
+            <a href="/requests" data-page="requests" aria-current={page === 'requests' || page === 'request-new' || page === 'request-detail' ? 'page' : undefined}><FileUp size={14}/> 내 등록 요청</a>
+            {user.role === 'admin' && <><a href="/admin" data-page="admin-home" aria-current={page === 'admin-home' ? 'page' : undefined}><ShieldCheck size={14}/> 관리자 홈</a><a href="/admin/requests" data-page="admin-requests" aria-current={page === 'admin-requests' || page === 'admin-request-detail' ? 'page' : undefined}><FileUp size={14}/> 문서 검수</a><a href="/admin/documents" data-page="admin-documents" aria-current={page === 'admin-documents' ? 'page' : undefined}><FileText size={14}/> 게시 문서 관리</a><a href="/admin/work-guide-templates" data-page="admin-work-guides" aria-current={page === 'admin-work-guides' ? 'page' : undefined}><BookOpen size={14}/> 가이드 템플릿 검수</a></>}
             <a href="/saved" data-page="saved" aria-current={page === 'saved' || page === 'detail' && documentReturnPageRef.current === 'saved' ? 'page' : undefined}><Bookmark size={14}/> 저장한 근거{savedEvidence.length > 0 && <span>{savedEvidence.length > 99 ? '99+' : savedEvidence.length}</span>}</a>
             <a href="/activity" data-page="activity" aria-current={page === 'activity' ? 'page' : undefined}><HistoryIcon size={14}/> 검색 기록</a>
             <a href="/guide" data-page="guide" aria-current={page === 'guide' ? 'page' : undefined}><BookOpen size={14}/> 사용 안내</a>
             <a href="/about" data-page="about" aria-current={page === 'about' ? 'page' : undefined}><Info size={14}/> 프로젝트 소개</a>
+            <a href="/demo" data-page="demo" aria-current={page === 'demo' ? 'page' : undefined}><BookOpen size={14}/> 개정 시연</a>
           </div>
         </details>
       </nav>
-      {page !== 'documents' && page !== 'detail' && page !== 'account' && !(page === 'search' && documentsLoaded && !documentsError && documents.length === 0) && <button className="header-add-button" type="button" aria-label="문서 추가" title="문서 추가" disabled={busy} onClick={() => inputRef.current?.click()}><FileUp size={15} /> 문서 추가</button>}
+      {page !== 'request-new' && <button className="header-add-button" type="button" aria-label="문서 등록 요청" title="문서 등록 요청" disabled={busy} onClick={() => navigate('request-new')}><FileUp size={15} /> 문서 등록 요청</button>}
       <button className="account-control" type="button" onClick={() => navigate('account')} aria-label={`${user.display_name} 계정 관리`}><span className="account-avatar" aria-hidden="true">{user.display_name.slice(0, 1)}</span><span className="account-name">{user.display_name}</span><UserRound size={15}/></button>
     </header>
     {recentSearchUndo?.userId === user.id && <div className="history-undo-notice">
@@ -1919,16 +1963,43 @@ function App() {
     )}
     <main id="page-content" tabIndex={-1}>
 
+    {(page === 'work-guides' || page === 'work-guides-new' || page === 'work-guide-detail' || page === 'admin-work-guides' && user.role === 'admin') && <WorkGuidesPage
+      key={`${page}:${page === 'work-guide-detail' ? decodeURIComponent(location.pathname.split('/').pop() || '') : ''}`}
+      view={page === 'work-guides' ? 'list' : page === 'work-guides-new' ? 'new' : page === 'work-guide-detail' ? 'detail' : 'admin'}
+      planId={page === 'work-guide-detail' ? decodeURIComponent(location.pathname.split('/').pop() || '') : undefined}
+      isAdmin={user.role === 'admin'}
+      onNavigate={path => {
+        history.pushState({}, '', path)
+        setPage(pageForPath(location.pathname))
+        window.scrollTo({ top: 0, behavior: preferredScrollBehavior() })
+      }}
+    />}
+
+    {page === 'admin-work-guides' && user.role !== 'admin' && <section className="request-page"><h1>접근할 수 없는 화면입니다.</h1><a href="/work-guides">업무 가이드로 돌아가기</a></section>}
+
+    {page === 'admin-home' && (user.role === 'admin' ? <AdminHomePage /> : <section className="request-page"><h1>접근할 수 없는 화면입니다.</h1><a href="/documents">자료실로 돌아가기</a></section>)}
+
+    {(page === 'requests' || page === 'request-new' || page === 'request-detail' || page === 'admin-requests' || page === 'admin-request-detail' || page === 'admin-legacy') && <DocumentRequestsPage
+      key={page}
+      view={page === 'requests' ? 'list' : page === 'request-new' ? 'new' : page === 'request-detail' ? 'detail' : page === 'admin-requests' ? 'admin-list' : page === 'admin-request-detail' ? 'admin-detail' : 'legacy'}
+      user={user}
+      documents={documents}
+      initialQuestion={page === 'request-new' ? resultQuery : undefined}
+      onDocumentsChanged={refreshDocuments}
+    />}
+    {page === 'admin-documents' && user.role === 'admin' && <AdminDocumentsPage onDocumentsChanged={refreshDocuments} />}
+    {page === 'admin-documents' && user.role !== 'admin' && <section className="request-page"><h1>접근할 수 없는 화면입니다.</h1><a href="/documents">자료실로 돌아가기</a></section>}
+
     {page === 'search' && <div className={`workspace-layout ${hasDocumentWorkspace ? 'with-documents' : ''}`}>
     {hasDocumentWorkspace && <>
       <div className="workspace-mobile-tabs" role="group" aria-label="검색 화면 바로가기">
         <button type="button" aria-pressed={workspacePane === 'search'} aria-controls="workspace-search-panel" onClick={() => setWorkspacePane('search')}><Search size={15}/> 질문하기</button>
         <button type="button" aria-pressed={workspacePane === 'documents'} aria-controls="workspace-documents-panel" onClick={() => setWorkspacePane('documents')}><FileText size={15}/> 문서 바로가기 <span>{documents.length}</span></button>
       </div>
-      <aside id="workspace-documents-panel" className={`workspace-docs-pane ${workspacePane === 'documents' ? 'mobile-active' : ''}`} aria-label="검색 작업 공간의 내 문서">
+      <aside id="workspace-documents-panel" className={`workspace-docs-pane ${workspacePane === 'documents' ? 'mobile-active' : ''}`} aria-label="검색 작업 공간의 문서">
         <div className="workspace-pane-heading">
           <div><span className="section-overline">자료실</span><h2 tabIndex={-1}>문서 바로가기 <span>{documents.length}</span></h2></div>
-          <button className="workspace-upload-icon" type="button" disabled={busy} aria-label="문서 추가" title="문서 추가" onClick={() => inputRef.current?.click()}><FileUp size={17}/></button>
+          <button className="workspace-upload-icon" type="button" disabled={busy} aria-label="문서 등록 요청" title="문서 등록 요청" onClick={() => navigate('request-new')}><FileUp size={17}/></button>
         </div>
         {visibleWorkspaceRecentDocuments.length > 0 && <>
           <p className="workspace-pane-caption" aria-live="polite">{selectedSearchDocument ? '질문 범위와 최근 문서' : recentlyOpenedDocuments.length > 0 ? '최근 문서' : '최근 추가한 문서'}{workspaceRecentTotal > 6 ? ' · 6개 표시' : ''}</p>
@@ -1969,7 +2040,7 @@ function App() {
         </button>}
         <div className="workspace-pane-footer">
           {recentlyOpenedDocuments.length > 0 && <button type="button" className="plain-link clear-recent-documents" title="검색 기록은 유지하고 최근 열어본 문서 목록만 지웁니다." onClick={() => setRecentDocumentIds([])}>최근 문서 지우기</button>}
-          <button type="button" className="plain-link" onClick={() => navigate('documents')}>문서함 모두 보기 <ChevronRight size={14}/></button>
+          <button type="button" className="plain-link" onClick={() => navigate('documents')}>자료실 모두 보기 <ChevronRight size={14}/></button>
         </div>
         <p className="workspace-storage-note">PDF · DOCX · TXT · 파일당 20MB</p>
       </aside>
@@ -1978,20 +2049,20 @@ function App() {
     {!(documentsLoaded && !documentsError && documents.length === 0) && !(documentsError && !setupRequired && documents.length === 0) && <section className="search-home" id="search">
       <div className={`page-intro${resultQuery ? ' search-intro-compact' : ''}`}>
         {!resultQuery && <span className="page-kicker">문서 검색</span>}
-        <h1 tabIndex={-1}>{resultQuery ? '문서 검색' : <>문서에서 원하는 내용을<br className="search-desktop-break" /> 찾아보세요.</>}</h1>
+        <h1 tabIndex={-1}>{resultQuery ? '질문과 근거' : <>업무 규정, 문서담에<br className="search-desktop-break" /> 물어보세요.</>}</h1>
         {resultQuery
           ? <button className="new-question-button" type="button" disabled={busy} onClick={startNewQuestion}><Plus size={15} aria-hidden="true" /> 새 질문</button>
-          : <p>찾은 문장과 원문 위치를 함께 보여드립니다.</p>}
+          : <p>AI가 사내 문서에서 근거를 찾아 답하고, 원문까지 보여 드려요.</p>}
       </div>
-      <form className="search-form" role="search" aria-label="문서 검색" onSubmit={search}>
+      <form className="search-form" role="search" aria-label="AI에게 질문" onSubmit={event => { event.preventDefault(); void ask() }}>
         <div className="search-input-row">
           <Search size={20} />
           <input
             ref={searchInputRef}
             value={query}
             onChange={event => setQuery(event.target.value)}
-            placeholder="검색어 입력"
-            aria-label="문서 검색"
+            placeholder="예: 출장비는 얼마까지 쓸 수 있어요? · 출장비 규정을 찾아줘"
+            aria-label="AI에게 질문"
             aria-keyshortcuts="Control+K Meta+K"
             maxLength={2000}
           />
@@ -2035,11 +2106,11 @@ function App() {
             <kbd className="search-keyboard-hint">{searchShortcutLabel}</kbd>
           </div>
           <div className="search-action-buttons">
-            <button className="button-secondary" type="submit" disabled={searchDisabled}>
-              {searchPending === 'search' ? '찾는 중…' : '검색'}
+            <button className="button-secondary" type="button" disabled={searchDisabled} onClick={() => void searchFor(query)}>
+              {searchPending === 'search' ? '찾는 중…' : '근거 찾기'}
             </button>
-            <button className="button-primary" type="button" disabled={answerDisabled} onClick={() => void ask()}>
-              {searchPending === 'answer' ? '답변 만드는 중…' : '답변 보기'} <ArrowUpRight size={15} />
+            <button className="button-primary" type="submit" disabled={answerDisabled}>
+              {searchPending === 'answer' || searchPending === 'search' ? '찾는 중…' : '질문하기'} <ArrowUpRight size={15} />
             </button>
           </div>
         </div>
@@ -2067,11 +2138,8 @@ function App() {
         <button type="button" disabled={busy} onClick={() => changeSearchScope(null)}>전체 문서로 바꾸기 <ArrowUpRight size={13} aria-hidden="true" /></button>
       </aside>}
       {searchDraftChanged && <p className="search-draft-note" role="status">아래 결과는 마지막으로 실행한 질문과 설정을 보여줘요.</p>}
-      {(!resultQuery || searchMode === 'keyword') && <p className="search-tip">{searchMode === 'keyword'
-        ? '검색은 문서에 적힌 단어 그대로 찾고, 답변은 비슷한 내용에서 근거를 찾습니다.'
-        : searchMode === 'hybrid'
-          ? '문서에 적힌 단어와 비슷한 표현을 함께 검색합니다.'
-          : '표현이 정확히 기억나지 않아도 질문해 보세요.'}</p>}
+      {!resultQuery && <p className="search-tip"><strong>질문하면 답과 근거를 보여드려요.</strong> 문서를 찾아달라고 하거나 원문 전체를 요청하면 해당 문서를 열어드립니다.</p>}
+      {resultQuery && searchMode === 'keyword' && <p className="search-tip">검색은 문서에 적힌 단어 그대로 찾고, 답변은 비슷한 내용에서 근거를 찾습니다.</p>}
       {!resultQuery && selectedSearchDocument && selectedSearchDocumentAvailable && <SelectedDocumentContext
         document={selectedSearchDocument}
         documentName={searchScopeDocumentLabel(selectedSearchDocument)}
@@ -2158,7 +2226,7 @@ function App() {
       className={`welcome-home ${draggingOverHomeUpload ? 'drag-over' : ''}`}
       onDragEnter={event => {
         event.preventDefault()
-        if (Array.from(event.dataTransfer.types).includes('Files')) setDraggingOverHomeUpload(true)
+        if (canManageDocuments && Array.from(event.dataTransfer.types).includes('Files')) setDraggingOverHomeUpload(true)
       }}
       onDragLeave={event => {
         if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDraggingOverHomeUpload(false)
@@ -2167,18 +2235,18 @@ function App() {
       onDrop={event => {
         event.preventDefault()
         setDraggingOverHomeUpload(false)
-        void upload(event.dataTransfer.files)
+        if (canManageDocuments) void upload(event.dataTransfer.files)
       }}
     >
       {draggingOverHomeUpload && <div className="drop-overlay" role="status"><FileUp size={23} /><strong>{busy ? '지금 문서를 처리하고 있어요.' : '여기에 놓으면 문서를 추가합니다.'}</strong><span>{busy ? '작업이 끝난 뒤 다시 추가해 주세요.' : 'PDF · DOCX · TXT'}</span></div>}
-      <div className="welcome-copy"><span className="welcome-eyebrow"><span /> 자료실이 비어 있어요</span><h1 tabIndex={-1}>사내 자료를<br />한곳에 모아보세요.</h1><p>파일을 추가하면 문서 속 문장까지 검색하고, 답변의 근거를 원문에서 확인할 수 있습니다.</p><div className="welcome-actions"><button className="button-primary" disabled={busy} onClick={() => inputRef.current?.click()}><FileUp size={16}/> 문서 올리기</button><button className="button-secondary" disabled={busy} onClick={() => void addDemoDocuments()}><BookOpen size={15}/> 예시 문서 3개 추가</button></div><div className="welcome-footnote"><ShieldCheck size={14} aria-hidden="true" /><span>문서 내용은 외부 AI 서비스로 보내지 않습니다.</span></div></div>
-      <div className="welcome-upload" role="group" aria-label="문서 파일을 끌어 놓는 영역">
+      <div className="welcome-copy"><span className="welcome-eyebrow"><span /> 자료실이 비어 있어요</span><h1 tabIndex={-1}>사내 자료를<br />한곳에 모아보세요.</h1><p>{user.shared_library ? '필요한 문서를 요청하면 관리자가 검수한 뒤 AI 질문에 사용할 수 있습니다.' : canManageDocuments ? '문서 등록 요청을 보내면 관리자 검수 후 승인된 자료만 검색과 AI 답변에 사용됩니다.' : '필요한 문서를 요청하면 관리자가 검수한 뒤 이곳에 표시됩니다.'}</p><div className="welcome-actions"><button className="button-primary" onClick={() => navigate('request-new')}><FileUp size={15}/> 문서 등록 요청</button>{canManageDocuments && <button className="button-secondary" disabled={busy} onClick={() => void addDemoDocuments()}><BookOpen size={15}/> 예시 문서 3개 추가</button>}</div><div className="welcome-footnote"><ShieldCheck size={14} aria-hidden="true" /><span>문서 내용은 외부 AI 서비스로 보내지 않습니다.</span></div></div>
+      {canManageDocuments && <div className="welcome-upload" role="group" aria-label="문서 파일을 끌어 놓는 영역">
         <div className="welcome-upload-icon"><FileUp size={21} /></div>
         <strong>파일을 이곳에 끌어 놓으세요</strong>
         <span>파일 선택은 ‘문서 올리기’ 버튼을 이용해 주세요.</span>
         <small>PDF · DOCX · TXT <i /> 파일당 20MB 이하</small>
         <span className="welcome-upload-note">스캔 이미지 PDF의 글자 인식은 지원하지 않아요.</span>
-      </div>
+      </div>}
     </section>}
 
     {page === 'search' && <SearchResults
@@ -2196,12 +2264,20 @@ function App() {
       searchMessage={searchMessage}
       requestFailed={searchFailed}
       results={results}
+      documentDiscovery={resultView === 'results' && isDocumentDiscoveryQuery(resultQuery)}
+      fullDocumentRequest={isFullDocumentQuery(resultQuery)}
       chatResult={chatResult}
+      onClarificationSelect={chooseClarification}
+      onAskFollowUp={askFollowUp}
+      onBrowseWorkGuides={templateId => {
+        navigate('work-guides-new')
+        window.history.replaceState(window.history.state, '', `/work-guides/new?template=${encodeURIComponent(templateId)}`)
+      }}
       answerStyle={answerStyle}
       onAnswerStyleChange={style => {
         if (style === answerStyle || busy) return
         setAnswerStyle(style)
-        void askFor(resultQuery, searchMode, resultDocumentId, style)
+        void askFor(resultQuery, searchMode, resultDocumentId, style, answerContextRef.current || null)
       }}
       chatError={chatError}
       copyMessage={copyMessage}
@@ -2224,8 +2300,9 @@ function App() {
       canTryOtherSearchMode={alternativeSearchMode !== null}
       alternativeSearchLabel={alternativeSearchLabel}
       onCopy={() => void copyAnswer()}
-      onRetry={() => resultView === 'answer' ? void askFor(resultQuery, searchMode, resultDocumentId) : void searchFor(resultQuery, resultMode, resultDocumentId)}
+      onRetry={() => resultView === 'answer' ? void askFor(resultQuery, searchMode, resultDocumentId, answerStyle, answerContextRef.current || null) : void searchFor(resultQuery, resultMode, resultDocumentId)}
     />}
+    {page === 'search' && chatResult?.abstained && resultView === 'answer' && <div className="answer-next-action"><div><strong>{chatResult.related_sources?.length ? '관련 원문을 먼저 확인해 주세요' : '필요한 문서가 없나요?'}</strong><p>{chatResult.related_sources?.length ? '아래 문서에 질문과 가까운 내용이 있습니다. 원문을 확인하면 답을 찾을 수 있어요.' : '관련 자료를 가지고 있다면 파일을 첨부해 등록을 요청할 수 있습니다. 관리자가 검수한 뒤 게시합니다.'}</p></div>{!chatResult.related_sources?.length && <button className="button-secondary" type="button" onClick={() => navigate('request-new')}>파일 등록 요청 <ArrowRight size={15}/></button>}</div>}
 
     {page === 'search' && !hasDocumentWorkspace && favoriteDocuments.length > 0 && <section className="recent-section favorite-home-section">
       <div className="recent-heading"><div><span className="section-overline">즐겨찾기</span><h2>자주 찾는 문서</h2></div><button className="plain-link" onClick={() => navigate('favorites')}>모두 보기 <ChevronRight size={15}/></button></div>
@@ -2234,7 +2311,7 @@ function App() {
       }}><span className={`file-icon file-${doc.file_type}`}><FileText size={17}/></span><span className="recent-item-copy"><strong>{doc.filename}</strong><small>{new Date(doc.created_at).toLocaleDateString('ko-KR')} · {getDocumentChunkSummary(doc)}</small></span><ChevronRight size={16}/></a>)}</div>
     </section>}
     {page === 'search' && !hasDocumentWorkspace && homeRecentDocuments.length > 0 && <section className="recent-section">
-      <div className="recent-heading"><div><span className="section-overline">자료실</span><h2>최근 문서</h2></div><button className="plain-link" onClick={() => navigate('documents')}>문서함 모두 보기 <ChevronRight size={15}/></button></div>
+      <div className="recent-heading"><div><span className="section-overline">자료실</span><h2>최근 문서</h2></div><button className="plain-link" onClick={() => navigate('documents')}>자료실 모두 보기 <ChevronRight size={15}/></button></div>
       <div className="recent-list">{homeRecentDocuments.map(doc => <a className="recent-item" id={`home-recent-document-${doc.id}`} href={documentUrl(doc.id)} key={doc.id} onClick={event => {
         if (isPlainLeftClick(event)) { event.preventDefault(); void openDocument(doc) }
       }}><span className={`file-icon file-${doc.file_type}`}><FileText size={17}/></span><span className="recent-item-copy"><strong>{doc.filename}</strong><small>{new Date(doc.created_at).toLocaleDateString('ko-KR')} · {getDocumentChunkSummary(doc)}</small></span><ChevronRight size={16}/></a>)}</div>
@@ -2242,7 +2319,11 @@ function App() {
     </div>
     </div>}
 
+    {page === 'documents' && <div className="document-request-entry"><div><span className="section-overline">자료 보완</span><strong>필요한 문서가 보이지 않나요?</strong><p>파일을 보내면 관리자가 검수한 뒤 사내 문서함과 AI 답변에 반영합니다.</p></div><button className="button-secondary" onClick={() => navigate('request-new')}>문서 등록 요청 <ArrowRight size={15}/></button></div>}
     {page === 'documents' && <DocumentLibrary
+      canManageDocuments={canManageDocuments}
+      sharedLibrary={user.shared_library}
+      allowDemoDocuments={!user.shared_library}
       documents={documents}
       documentNameFor={searchScopeDocumentLabel}
       documentsLoaded={documentsLoaded}
@@ -2289,7 +2370,7 @@ function App() {
       }}
       onAskAboutDocument={doc => askAboutWorkspaceDocument(doc)}
       onResetFilters={() => { setDocumentFilter(''); setFileTypeFilter('all'); setDocumentStatusFilter('all'); setDocumentSort('newest'); setDocumentFavoritesOnly(false); setDocumentLibraryPage(1) }}
-      onPickFiles={() => inputRef.current?.click()}
+      onPickFiles={() => navigate('request-new')}
       onRefreshDocuments={() => { void refreshDocuments() }}
       onOpenDocument={doc => { void openDocument(doc) }}
       onDeleteDocument={doc => { void remove(doc) }}
@@ -2313,6 +2394,7 @@ function App() {
     />}
 
     {page === 'detail' && <DocumentDetail
+      canManageDocuments={canManageDocuments}
       document={selectedDocument}
       documentNameFor={searchScopeDocumentLabel}
       relatedDocuments={detailRelatedDocuments}
@@ -2328,7 +2410,7 @@ function App() {
       notice={notice}
       isFavorite={!!selectedDocument && favoriteDocumentIds.includes(selectedDocument.id)}
       hasOtherSearchableDocuments={!!selectedDocument && searchableDocuments.some(doc => doc.id !== selectedDocument.id)}
-      backLabel={documentReturnPageRef.current === 'search' ? '검색으로 돌아가기' : documentReturnPageRef.current === 'favorites' ? '즐겨찾기로 돌아가기' : documentReturnPageRef.current === 'saved' ? '저장한 근거로 돌아가기' : '내 문서로 돌아가기'}
+      backLabel={documentReturnPageRef.current === 'search' ? '검색으로 돌아가기' : documentReturnPageRef.current === 'favorites' ? '즐겨찾기로 돌아가기' : documentReturnPageRef.current === 'saved' ? '저장한 근거로 돌아가기' : '자료실로 돌아가기'}
       onAskAboutDocument={askAboutDocument}
       onOpenRelatedDocument={doc => { void openDocument(doc) }}
       onSearchAll={searchAllFromDocument}
@@ -2356,13 +2438,19 @@ function App() {
     />}
 
     {page === 'about' && <ProjectOverview
+      sharedLibrary={user.shared_library}
+      canManageDocuments={canManageDocuments}
       onBack={() => navigate('search')}
       onOpenDocuments={() => navigate('documents')}
+      onOpenDemo={() => navigate('demo')}
       onTryExample={tryAboutExample}
       canTryExample={!busy && !databaseUnavailable && aboutExampleDocumentReady}
       exampleActionLabel={answerUnavailable ? '이 질문으로 문서에서 찾기' : '이 질문으로 답변 보기'}
     />}
+    {page === 'demo' && <PortfolioDemoPage isAdmin={user.role === 'admin'} onAsk={question => openQuestionDraft(question, null, 'hybrid')} />}
     {page === 'guide' && <UserGuide
+      sharedLibrary={user.shared_library}
+      canManageDocuments={canManageDocuments}
       onBack={() => navigate('search')}
       onOpenSearch={() => {
         focusSearchAfterNavigation.current = true
@@ -2429,9 +2517,27 @@ function App() {
       name={user.display_name}
       email={user.email}
       method={user.auth_method}
+      sharedLibrary={user.shared_library}
+      canManageDocuments={user.role === 'admin'}
+      recentSearchCount={recentSearches.length}
+      savedEvidenceCount={savedEvidence.length}
+      favoriteCount={favoriteDocumentIds.length}
       onBack={() => navigate('search')}
-      onLogout={() => void logout()}
+      onLogout={logout}
+      onOpenActivity={() => navigate('activity')}
+      onOpenSaved={() => navigate('saved')}
+      onOpenFavorites={() => navigate('favorites')}
     />}
+    {page === 'notfound' && <section className="notfound-page" aria-labelledby="notfound-title">
+      <span className="notfound-number" aria-hidden="true">404</span>
+      <span className="page-kicker">페이지를 찾을 수 없어요</span>
+      <h1 id="notfound-title" tabIndex={-1}>주소를 다시 확인해 주세요.</h1>
+      <p>이동하거나 삭제된 페이지일 수 있습니다. 문서 검색이나 문서함에서 이어서 찾아보세요.</p>
+      <div className="notfound-actions">
+        <button className="button-primary" type="button" onClick={() => navigate('search')}><Search size={15}/> 문서 검색으로</button>
+        <button className="button-secondary" type="button" onClick={() => navigate('documents')}><FileText size={15}/> 자료실 보기</button>
+      </div>
+    </section>}
     </main>
     {documentsToDelete && <DeleteConfirmDialog
       documentLabels={documentsToDelete.map(searchScopeDocumentLabel)}
@@ -2440,7 +2546,7 @@ function App() {
       onConfirm={() => { void confirmRemove() }}
     />}
     <input ref={inputRef} type="file" accept=".pdf,.docx,.txt" multiple hidden disabled={busy} onChange={e => void upload(e.target.files)}/>
-    <footer><span>문서담</span><span>PDF · DOCX · TXT</span><div><a href="/guide" onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('guide') } }}>사용 안내 <ArrowUpRight size={12}/></a><a href="/about" onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('about') } }}>프로젝트 소개 <ArrowUpRight size={12}/></a></div></footer>
+    <footer><span>문서담</span><span>PDF · DOCX · TXT</span><div><a href="/guide" onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('guide') } }}>사용 안내 <ArrowUpRight size={12}/></a><a href="/demo" onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('demo') } }}>개정 시연 <ArrowUpRight size={12}/></a><a href="/about" onClick={event => { if (isPlainLeftClick(event)) { event.preventDefault(); navigate('about') } }}>프로젝트 소개 <ArrowUpRight size={12}/></a></div></footer>
   </div>
 }
 

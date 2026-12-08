@@ -14,6 +14,7 @@ const DOCUMENT_SEARCH_PAGE_SIZE = 10
 const DOCUMENT_SEARCH_MAX_OFFSET = 1000
 
 type DocumentDetailProps = {
+  canManageDocuments: boolean
   document: Doc | null
   documentNameFor: (document: Doc) => string
   relatedDocuments: Doc[]
@@ -511,6 +512,7 @@ function ExtractedChunks({ detail, document, filename, loading, selectedChunkInd
 }
 
 export default function DocumentDetail({
+  canManageDocuments,
   document,
   documentNameFor,
   detail,
@@ -575,7 +577,7 @@ export default function DocumentDetail({
         <div className="detail-title">
           <span className="section-overline">문서 내용</span>
           <h1 tabIndex={-1}>{document?.filename ?? '문서'}</h1>
-          {document && <p>{document.file_type.toUpperCase()} 문서</p>}
+          {document && <p>{document.file_type.toUpperCase()} 문서{document.category ? ` · ${document.category}${document.subcategory ? ` / ${document.subcategory}` : ''}` : ''}</p>}
         </div>
         <div className="detail-actions">
           {document && <button
@@ -596,17 +598,17 @@ export default function DocumentDetail({
               <Download size={14} /> 원본 받기
             </a>
           )}
-          {document && documentLifecycle === 'index_failed' && (
+          {canManageDocuments && document && documentLifecycle === 'index_failed' && (
               <button className="button-secondary" aria-label={`${documentNameFor(document)} 검색 준비 다시 처리`} disabled={busy} onClick={event => recoverDocument(event, onIndex)}>
               <RotateCw size={14} /> 다시 검색 준비
             </button>
           )}
-          {document && documentLifecycle === 'extract_failed' && (
+          {canManageDocuments && document && documentLifecycle === 'extract_failed' && (
             <button className="button-secondary" aria-label={`${documentNameFor(document)} 원본 다시 읽기`} disabled={busy} onClick={event => recoverDocument(event, onRetryExtraction)} title="저장된 원본 파일에서 텍스트를 다시 읽습니다.">
               <RotateCw size={14} /> 다시 읽기
             </button>
           )}
-          {document && (
+          {canManageDocuments && document && (
             <button className="detail-delete" aria-label={`${documentNameFor(document)} 삭제`} disabled={busy} onClick={() => onDelete(document)}>
               <Trash2 size={15} /> 삭제
             </button>
@@ -683,8 +685,8 @@ export default function DocumentDetail({
               </a>
               <div className="detail-related-footer">
                 <span className={`detail-related-status ${lifecycle === 'searchable' ? 'ready' : lifecycle === 'processing' ? 'pending' : 'attention'}`}>{relatedLifecycleLabel(doc)}</span>
-                {lifecycle === 'extract_failed' ? <button type="button" disabled={busy} aria-label={`${documentName} 원본 다시 읽기`} title="저장된 원본 파일에서 텍스트를 다시 읽습니다." onClick={() => onRetryExtraction(doc)}><RotateCw size={12}/> 다시 읽기</button>
-                  : lifecycle === 'index_failed' ? <button type="button" disabled={busy} aria-label={`${documentName} 검색 준비 다시 처리`} title="읽어 둔 본문으로 검색 준비를 다시 시도합니다." onClick={() => onIndex(doc)}><RotateCw size={12}/> 다시 준비</button>
+                {lifecycle === 'extract_failed' && canManageDocuments ? <button type="button" disabled={busy} aria-label={`${documentName} 원본 다시 읽기`} title="저장된 원본 파일에서 텍스트를 다시 읽습니다." onClick={() => onRetryExtraction(doc)}><RotateCw size={12}/> 다시 읽기</button>
+                  : lifecycle === 'index_failed' && canManageDocuments ? <button type="button" disabled={busy} aria-label={`${documentName} 검색 준비 다시 처리`} title="읽어 둔 본문으로 검색 준비를 다시 시도합니다." onClick={() => onIndex(doc)}><RotateCw size={12}/> 다시 준비</button>
                     : <button type="button" aria-label={`${documentName}에서 질문하기`} disabled={busy || lifecycle !== 'searchable'} title={lifecycle === 'searchable' ? `${documentName}만 검색 범위로 질문합니다.` : '검색 준비가 끝난 뒤 질문할 수 있어요.'} onClick={() => onAskAboutDocument(doc)}>이 문서에 질문</button>}
               </div>
             </article>

@@ -347,20 +347,30 @@ def asks_for_money_amount(question: str) -> bool:
     return _MONEY_DETAIL_QUESTION.search(unicodedata.normalize("NFKC", question)) is not None
 
 
+def approval_roles(text: str) -> set[str]:
+    """Find named roles only in sentences that express an approval rule."""
+    approval_rule = re.compile(
+        r"(?:승인.{0,18}(?:받아야|필요|한다|해야|권한)|(?:받아야|필요|한다|해야).{0,18}승인)"
+    )
+    roles = re.compile(
+        r"총무\s*책임자|인사\s*담당자|보안\s*담당자|품질\s*담당자|팀장|관리자|상사|부서장|본부장|책임자|승인자|결재자"
+    )
+    documented_roles = set()
+    for sentence in re.split(r"[.!?。！？;；\n]+", unicodedata.normalize("NFKC", text)):
+        if approval_rule.search(sentence):
+            documented_roles.update(roles.findall(sentence))
+    return documented_roles
+
+
 def approval_claim_supported(question: str, answer: str, excerpts: Iterable[str]) -> bool:
     """Do not infer who approves from a nearby contact or escalation rule."""
     normalized_question = unicodedata.normalize("NFKC", question)
     if not re.search(r"(?:누가|누구|승인자|결재자).{0,24}(?:승인|결재)|(?:승인|결재).{0,24}(?:누가|누구|담당)", normalized_question):
         return True
-    approval_rule = re.compile(r"(?:승인.{0,18}(?:받아야|필요|한다|해야|권한)|(?:받아야|필요|한다|해야).{0,18}승인)")
-    roles = re.compile(r"총무\s*책임자|인사\s*담당자|보안\s*담당자|품질\s*담당자|팀장|관리자|상사|부서장|본부장|책임자|승인자|결재자")
-    documented_roles = set()
-    for excerpt in excerpts:
-        for sentence in re.split(r"[.!?。！？;；\n]+", unicodedata.normalize("NFKC", excerpt)):
-            if approval_rule.search(sentence):
-                documented_roles.update(roles.findall(sentence))
+    documented_roles = set().union(*(approval_roles(excerpt) for excerpt in excerpts))
     if not documented_roles:
         return False
+    roles = re.compile(r"총무\s*책임자|인사\s*담당자|보안\s*담당자|품질\s*담당자|팀장|관리자|상사|부서장|본부장|책임자|승인자|결재자")
     answer_roles = set(roles.findall(unicodedata.normalize("NFKC", answer)))
     return bool(documented_roles.intersection(answer_roles))
 
@@ -504,6 +514,12 @@ def repeats_question(answer: str, question: str) -> bool:
 def cited_policy_values_support(answer: str, excerpts: Iterable[str], question: str = "") -> bool:
     """Check cited values, limits, relative deadlines, clock periods, and their topic."""
     excerpt_list = list(excerpts)
+    if re.search(r"예외|항상|무조건|모든\s|누구나", question) and any(
+        re.search(r"다만|예외적으로|단,", sentence)
+        and _contexts_overlap(_context_terms(question), _context_terms(sentence))
+        for excerpt in excerpt_list for sentence in re.split(r"[.!?。！？;；\n]+", excerpt)
+    ) and not re.search(r"다만|하지만|예외|제외|경우|조건|한정", answer):
+        return False
     if not _preserves_temporal_conditions(question, answer, excerpt_list):
         return False
     claims = list(policy_value_mentions(answer))

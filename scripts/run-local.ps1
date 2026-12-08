@@ -29,7 +29,7 @@ $env:OLLAMA_EMBEDDING_MODEL = 'embeddinggemma'
 $env:AUTH_COOKIE_SECURE = 'false'
 if (Test-Path (Join-Path $repoRoot '.env')) {
     foreach ($line in [System.IO.File]::ReadAllLines((Join-Path $repoRoot '.env'))) {
-        if ($line -match '^\s*(KAKAO_CLIENT_ID|KAKAO_CLIENT_SECRET|KAKAO_REDIRECT_URI|AUTH_COOKIE_SECURE|APP_ORIGIN|SMTP_HOST|SMTP_PORT|SMTP_USER|SMTP_PASSWORD|SMTP_FROM)\s*=\s*(.*?)\s*$') {
+        if ($line -match '^\s*(OLLAMA_KEEP_ALIVE|KAKAO_CLIENT_ID|KAKAO_CLIENT_SECRET|KAKAO_REDIRECT_URI|AUTH_COOKIE_SECURE|APP_ORIGIN|SMTP_HOST|SMTP_PORT|SMTP_USER|SMTP_PASSWORD|SMTP_FROM)\s*=\s*(.*?)\s*$') {
             $value = $Matches[2].Trim().Trim('"').Trim("'")
             [Environment]::SetEnvironmentVariable($Matches[1], $value, 'Process')
         }

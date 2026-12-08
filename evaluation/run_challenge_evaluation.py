@@ -2,10 +2,12 @@
 
 import hashlib
 import argparse
+import math
 import json
 import re
 import secrets
 import statistics
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,6 +31,11 @@ def includes_required(answer: str, requirements) -> bool:
         any(normalize(variant) in body for variant in (item if isinstance(item, list) else [item]))
         for item in requirements
     )
+
+
+def excludes_forbidden(answer: str, forbidden) -> bool:
+    body = normalize(re.split(r"(?:^|\s)근거\s*원문\s*[:：]", answer, maxsplit=1)[0])
+    return all(normalize(phrase) not in body for phrase in forbidden)
 
 
 def includes_year_claims(answer: str, requirements) -> bool:
@@ -59,6 +66,17 @@ def seed_corpus(base_url: str, docs_dir: Path) -> dict[str, str]:
         document = upload_document(base_url, path.name, data)
         if document.get("status") != "completed" or document.get("index_status") != "ready":
             raise RuntimeError(f"도전 문서 처리 실패: {path.name}: {document}")
+        # The isolated evaluation account is the reviewer of these synthetic
+        # fixtures. A direct upload stays in legacy_review until explicitly
+        # published, and unpublished files are deliberately excluded from RAG.
+        published = request_json(f"{base_url}/api/admin/legacy-documents/{document['id']}/publish", {
+            "confirm_reviewed": True,
+            "title": path.stem,
+            "category": "업무 운영",
+            "subcategory": "협업 절차",
+        })
+        if published.get("publication_status") != "published":
+            raise RuntimeError(f"도전 문서 게시 실패: {path.name}: {published}")
         hashes[path.name] = hashlib.sha256(data).hexdigest()
     return hashes
 
@@ -126,11 +144,21 @@ def evaluate(base_url: str, questions_path: Path, docs_dir: Path, question_ids: 
         latency_ms = (time.perf_counter() - start) * 1000
         latencies.append(latency_ms)
         cited = source_keys(chat.get("sources", []))
+        related = source_keys(chat.get("related_sources", []))
         conflicting = source_keys(chat.get("conflicting_sources", []))
         answer = chat.get("answer", "")
+        forbidden_text_clean = excludes_forbidden(answer, item.get("must_not_include", []))
+        source_excerpts_clean = all(
+            excludes_forbidden(source.get("excerpt", ""), item.get("must_not_include", []))
+            for source in (
+                chat.get("sources", []) + chat.get("related_sources", []) + chat.get("conflicting_sources", [])
+            )
+        )
         correct = (
             not chat.get("abstained")
             and includes_required(answer, item.get("must_include", []))
+            and forbidden_text_clean
+            and source_excerpts_clean
             and includes_year_claims(answer, item.get("year_claims", []))
             if item["answerable"] else (
                 bool(chat.get("abstained"))
@@ -146,10 +174,13 @@ def evaluate(base_url: str, questions_path: Path, docs_dir: Path, question_ids: 
             "answer": answer, "abstained": chat.get("abstained"),
             "abstention_reason": chat.get("reason"),
             "retrieved_sections": sorted(retrieved), "cited_sections": sorted(cited),
+            "related_sections": sorted(related),
             "conflicting_sections": sorted(conflicting),
             "retrieval_distances": retrieval_distances,
             "retrieval_recall_at_5": recall, "answer_or_abstention_correct": correct,
             "citation_recall": citation_recall, "citation_precision": citation_precision,
+            "forbidden_text_clean": forbidden_text_clean,
+            "source_excerpts_clean": source_excerpts_clean,
             "latency_ms": round(latency_ms, 1),
         })
     answerable = [row for row in rows if row["answerable"]]
@@ -169,7 +200,16 @@ def evaluate(base_url: str, questions_path: Path, docs_dir: Path, question_ids: 
             "citation_recall": metric("citation_recall", answerable),
             "citation_precision": metric("citation_precision", answerable),
             "abstention_accuracy": metric("answer_or_abstention_correct", unanswerable),
+            "forbidden_text_cleanliness": metric(
+                "forbidden_text_clean",
+                [row for row, item in zip(rows, questions, strict=True) if item.get("must_not_include")],
+            ),
+            "source_excerpt_cleanliness": metric(
+                "source_excerpts_clean",
+                [row for row, item in zip(rows, questions, strict=True) if item.get("must_not_include")],
+            ),
             "median_response_ms": round(statistics.median(latencies), 1) if latencies else None,
+            "p95_response_ms": round(sorted(latencies)[math.ceil(len(latencies) * 0.95) - 1], 1) if latencies else None,
         },
         "results": rows,
         "limitations": [
@@ -185,6 +225,7 @@ def main():
     parser.add_argument("--questions", type=Path, default=QUESTIONS)
     parser.add_argument("--docs", type=Path, default=DOCS)
     parser.add_argument("--ids", help="선택할 질문 ID를 쉼표로 구분합니다.")
+    parser.add_argument("--fail-on-regression", action="store_true", help="채점 가능한 도전 지표 중 하나라도 100%% 미만이면 실패 코드로 종료")
     args = parser.parse_args()
     question_ids = {item.strip() for item in args.ids.split(",") if item.strip()} if args.ids else None
     with isolated_api() as base_url:
@@ -206,6 +247,14 @@ def main():
         output_path = output_dir / f"{prefix}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
         output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print(json.dumps({"report": str(output_path), "metrics": report["metrics"]}, ensure_ascii=False, indent=2))
+        if args.fail_on_regression:
+            failed = [
+                name for name, metric in report["metrics"].items()
+                if isinstance(metric, dict) and metric["total"] and metric["value"] < 1.0
+            ]
+            if failed:
+                print(f"도전 평가 회귀: {', '.join(failed)} (보고서: {output_path})", file=sys.stderr)
+                raise SystemExit(1)
 
 
 if __name__ == "__main__":

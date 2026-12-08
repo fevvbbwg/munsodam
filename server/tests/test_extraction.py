@@ -1,17 +1,21 @@
 import io
 import unittest
+import zipfile
+from unittest.mock import patch
 
 from docx import Document as DocxDocument
 
 from server.app.extraction import ExtractedSection, chunk_sections, extract_text
 
 
-def make_text_pdf(text: str) -> bytes:
+def make_text_pdf(text: str, *, content_override: bytes | None = None) -> bytes:
     """Build a small one-page PDF in memory without adding a test-only dependency."""
     stream = b""
     if text:
         escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
         stream = f"BT /F1 12 Tf 72 720 Td ({escaped}) Tj ET\n".encode("ascii")
+    if content_override is not None:
+        stream = content_override
 
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -43,6 +47,44 @@ def make_text_pdf(text: str) -> bytes:
 
 
 class TextExtractionTests(unittest.TestCase):
+    def test_txt_rejects_excessive_line_count(self):
+        with patch("server.app.extraction.MAX_TEXT_LINES", 2):
+            with self.assertRaisesRegex(ValueError, "줄 수가 너무 많습니다"):
+                extract_text("many-lines.txt", b"one\ntwo\nthree")
+
+    def test_txt_rejects_excessive_section_count(self):
+        with patch("server.app.extraction.MAX_SECTIONS", 1):
+            with self.assertRaisesRegex(ValueError, "구획이 너무 많습니다"):
+                extract_text("many-sections.txt", b"# one\nA\n# two\nB")
+
+    def test_chunking_rejects_invalid_geometry(self):
+        for size, overlap in ((0, 0), (100, -1), (100, 100)):
+            with self.subTest(size=size, overlap=overlap), self.assertRaises(ValueError):
+                chunk_sections([ExtractedSection("content")], size, overlap)
+
+    def test_txt_rejects_excessive_extracted_text(self):
+        with patch("server.app.extraction.MAX_EXTRACTED_CHARS", 10):
+            with self.assertRaisesRegex(ValueError, "텍스트가 너무 깁니다"):
+                extract_text("oversized.txt", ("가" * 11).encode("utf-8"))
+
+    def test_docx_rejects_excessive_zip_expansion_before_parsing(self):
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("word/document.xml", "x" * 101)
+        with patch("server.app.extraction.MAX_DOCX_XML_BYTES", 100):
+            with self.assertRaisesRegex(ValueError, "XML 크기가 너무 큽니다"):
+                extract_text("oversized.docx", stream.getvalue())
+
+    def test_pdf_rejects_excessive_page_count_before_text_extraction(self):
+        with patch("server.app.extraction.MAX_PDF_PAGES", 0):
+            with self.assertRaisesRegex(ValueError, "PDF 페이지가 너무 많습니다"):
+                extract_text("oversized.pdf", make_text_pdf("text"))
+
+    def test_chunking_rejects_excessive_index_work(self):
+        with patch("server.app.extraction.MAX_CHUNKS", 1):
+            with self.assertRaisesRegex(ValueError, "검색 구간이 너무 많습니다"):
+                chunk_sections([ExtractedSection("abcdefghijk")], size=8, overlap=2)
+
     def test_txt_heading_creates_sections_and_preserves_utf8_bom_support(self):
         data = "\ufeff# 출장 규정\n정산은 복귀 후 7일 이내에 합니다.\n\n영수증을 첨부합니다.\n## 택시비\n이용 사유를 제출합니다.".encode("utf-8")
 
@@ -113,9 +155,33 @@ class TextExtractionTests(unittest.TestCase):
         self.assertEqual(sections[0].text, "PDF policy text")
         self.assertEqual(sections[0].page_number, 1)
 
-    def test_textless_pdf_is_reported_as_unsupported_scan(self):
-        with self.assertRaisesRegex(ValueError, "스캔 이미지 PDF"):
-            extract_text("scan.pdf", make_text_pdf(""))
+    def test_image_pdf_without_readable_text_is_rejected(self):
+        with patch("server.app.extraction._ocr_pdf_page", return_value=""):
+            with self.assertRaisesRegex(ValueError, "OCR로 텍스트를 읽지 못했습니다"):
+                extract_text("scan.pdf", make_text_pdf("", content_override=b"q 1 0 0 1 0 0 cm Q"))
+
+    def test_scanned_pdf_uses_local_ocr_and_preserves_page(self):
+        with patch("server.app.extraction._ocr_pdf_page", return_value="출장비는 영수증으로 정산합니다.") as ocr:
+            sections = extract_text("scan.pdf", make_text_pdf("", content_override=b"q 1 0 0 1 0 0 cm Q"))
+        self.assertEqual([(section.text, section.page_number) for section in sections], [("출장비는 영수증으로 정산합니다.", 1)])
+        self.assertEqual(ocr.call_args.args[1], 1)
+
+    def test_scanned_pdf_without_local_ocr_fails_explicitly(self):
+        with patch("server.app.extraction._ocr_tool", return_value=None):
+            with self.assertRaisesRegex(ValueError, "Tesseract OCR"):
+                extract_text("scan.pdf", make_text_pdf("", content_override=b"q 1 0 0 1 0 0 cm Q"))
+
+    def test_scan_page_limit_is_checked_before_running_ocr(self):
+        with patch("server.app.extraction.MAX_OCR_PAGES", 0), patch("server.app.extraction._ocr_pdf_page") as ocr:
+            with self.assertRaisesRegex(ValueError, "OCR이 필요한 PDF 페이지가 너무 많습니다"):
+                extract_text("scan.pdf", make_text_pdf("", content_override=b"q 1 0 0 1 0 0 cm Q"))
+        ocr.assert_not_called()
+
+    def test_blank_pdf_does_not_invoke_ocr(self):
+        with patch("server.app.extraction._ocr_pdf_page") as ocr:
+            with self.assertRaisesRegex(ValueError, "읽을 수 있는 텍스트"):
+                extract_text("blank.pdf", make_text_pdf(""))
+        ocr.assert_not_called()
 
     def test_chunking_carries_page_and_heading_location(self):
         chunks = chunk_sections(

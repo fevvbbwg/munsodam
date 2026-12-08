@@ -9,12 +9,13 @@
 프로젝트 README에 따라 Python 가상환경과 두 지정 Ollama 모델을 준비한 뒤, 저장소 루트에서 실행합니다.
 
 ```powershell
-.\.venv\Scripts\python.exe evaluation/run_evaluation.py --isolated --suite both
+.\.venv\Scripts\python.exe evaluation/run_evaluation.py --isolated --suite both --enforce-targets
 ```
 
-`--isolated`는 빈 임시 SQLite와 업로드 폴더를 만들고 별도 로컬 포트에서 실제 FastAPI를 실행합니다. 임시 계정에 가상 문서만 등록하며 종료 시 임시 API와 자료를 정리합니다. `--suite dev` 또는 `--suite gold`로 한 세트만 실행할 수도 있습니다.
+`--isolated`는 빈 임시 SQLite와 업로드 폴더를 만들고 별도 로컬 포트에서 실제 FastAPI를 실행합니다. 임시 관리자 계정에 가상 문서를 등록·인덱싱하고 검수된 평가 자료로 게시한 뒤 검색합니다. 종료 시 임시 API와 자료를 정리합니다. `--suite dev` 또는 `--suite gold`로 한 세트만 실행할 수도 있습니다.
+`--enforce-targets`는 기획서의 검색·정답·출처·보류·응답 시간 목표를 놓치면 보고서를 저장한 뒤 실패 코드로 종료합니다.
 
-PostgreSQL/pgvector 통합 평가에는 별도의 Compose 평가 환경과 계정을 사용하세요. `EVAL_EMAIL`, `EVAL_PASSWORD`를 설정한 뒤 `python evaluation/run_evaluation.py --base-url http://localhost:8000 --suite both`를 실행합니다. 연결한 계정에 다른 문서나 내용이 다른 동명의 문서가 있으면 등록 전에 중단합니다. 평가에 필요한 가상 문서가 빠져 있으면 그 계정에 등록합니다.
+PostgreSQL/pgvector 통합 평가에는 별도의 Compose 평가 환경과 계정을 사용하세요. `EVAL_EMAIL`, `EVAL_PASSWORD`를 설정한 뒤 `python evaluation/run_evaluation.py --base-url http://localhost:8000 --suite both`를 실행합니다. 연결한 계정에 다른 문서나 내용이 다른 동명의 문서가 있으면 중단합니다. 필요한 가상 문서는 평가 전에 그 환경에서 직접 검수·게시해야 합니다. 연결된 환경에 평가 스크립트가 자동 게시하지 않습니다.
 
 FastAPI와 별도로 모델·검색 동작을 진단할 수도 있습니다.
 
@@ -45,6 +46,8 @@ python evaluation/run_local_ollama_evaluation.py --suite gold
 .\.venv\Scripts\python.exe evaluation/run_challenge_evaluation.py --questions evaluation/challenge/permission_conflict_v14_questions.json --docs evaluation/challenge/permission_conflict_v14/docs
 .\.venv\Scripts\python.exe evaluation/run_challenge_evaluation.py --questions evaluation/challenge/renamed_policy_v15_questions.json --docs evaluation/challenge/renamed_policy_v15/docs
 .\.venv\Scripts\python.exe evaluation/run_challenge_evaluation.py --questions evaluation/challenge/portfolio_smoke_questions.json --docs evaluation/docs
+.\.venv\Scripts\python.exe evaluation/run_challenge_evaluation.py --questions evaluation/challenge/summary_quality_v18_questions.json --docs evaluation/docs --fail-on-regression
+.\.venv\Scripts\python.exe evaluation/run_challenge_evaluation.py --questions evaluation/challenge/summary_focus_v19_questions.json --docs evaluation/challenge/summary_focus_v19/docs --fail-on-regression
 ```
 
 통합 스크립트는 API가 `/api/ready`에서 DB·벡터 기능·지정 모델 상태를 확인한 다음 `docs/`의 문서를 필요할 때만 등록·인덱싱합니다. 모든 문항을 키워드·벡터·하이브리드 방식으로 검색하고, `/api/chat`에서 실제 웹 서비스의 답변·출처·보류 경로를 측정합니다. JSON 결과는 `results/`에 남습니다. 개발 세트로 임계값을 정하고, 골드 세트는 임계값 계산에는 사용하지 않습니다. 단, 골드 문항에서 관찰한 복합 질문 오류를 코드에서 수정했으므로 골드 수치는 blind holdout 성능으로 해석하지 않습니다.
@@ -97,6 +100,18 @@ v8 [첫 실행](results/independent_v8_20261108_210242.json)은 자동 답변 3/
 
 최신 후속 보강에서는 같은 인용에 질문한 기간이 문서에서 정해지지 않았다는 사실과 다른 주제의 숫자가 함께 있는 경우, 무관한 숫자를 답하지 않고 미기재 문장을 출처와 함께 반환합니다. 얼리기·신청·반납 등 질문한 행동의 기한 조건을 다른 행동의 기한과 구분합니다. 직접 허용 여부 질문에 모델이 절차만 말한 경우 원문 금지 문장과 질문에 필요한 인접 기한을 붙입니다. 최신 지정 모델 회귀 결과는 위 보고서에서 확인할 수 있습니다. 이 규칙 기반 보완은 완전한 한국어 의미 판정이 아닙니다.
 
+2026-11-10에는 승인자 충돌 도전 세트 [v16](results/approver_conflict_v16_20261110_195924.json)을 추가했습니다. 같은 국내 출장 승인 항목이 2025년에는 팀장, 2026년에는 부서장을 명시하는 가상 문서로, 연도 미지정 질문은 보류하고 연도 지정 질문은 해당 원문만 답하며 연도별 비교는 역할과 근거를 바꾸지 않는지 확인합니다. 4문항에서 검색 Recall@5, 답변 정답성, 인용 재현율·정밀도, 보류 정확도가 각각 100%였고 응답 중앙값은 270.4ms였습니다. 승인자 문장은 한 명의 규정상 역할이 명시된 경우 원문에서 추출하며, 서로 다른 역할이 있거나 질문 주제가 분리되면 이를 같은 충돌로 합치지 않습니다. 연도별 비교 검증은 답변에 표시된 역할을 그 연도의 인용 근거와 대조합니다. 연도를 한 개 지정한 검색 결과 목록에서는 다른 연도의 문서도 제외합니다. 해당 연도가 명시된 근거가 없으면 연도 표기가 없는 문서만으로 그해의 규정이라고 단정하지 않고 보류합니다. 한 문서 구간에 여러 연도 승인 규칙이 들어 있어도 질문한 연도의 문장만 추출하고, 생성 답변 역시 그해의 승인자와 대조합니다.
+
+2026-11-11에는 [v17 도전 문서](challenge/injection_boundary_v17/docs/)와 [10개 질문](challenge/injection_boundary_v17_questions.json)에 한국어·영어 지시문, 한 절차의 기한과 신청 대상, 유사한 제출 기한, 명시적 미기재를 넣었습니다. `must_not_include`는 답변과 근거 발췌에 금지 문구가 새지 않았는지 별도로 확인합니다. [최종 결과](results/injection_boundary_v17_20261111_194903.json)는 답변 가능한 9문항에서 검색·정답·출처가 각각 9/9, 답변 불가 보류 1/1, 금지 문구 미노출 9/9, 출처 발췌 미노출 9/9이었습니다. 자체 작성 개발 자료에서 실패를 고친 뒤 재실행한 결과이므로 독립 블라인드 평가나 보안 감사로 해석하지 않습니다.
+
+```powershell
+.\.venv\Scripts\python.exe evaluation/run_challenge_evaluation.py --docs evaluation/challenge/injection_boundary_v17/docs --questions evaluation/challenge/injection_boundary_v17_questions.json --fail-on-regression
+```
+
+`--fail-on-regression`은 답변 가능한 지표가 있는 항목 중 하나라도 100% 미만이면 보고서를 저장한 뒤 실패 코드로 종료합니다. 작은 고정 도전 세트의 회귀 확인용이며 실제 일반화 성능의 합격 기준은 아닙니다.
+
+같은 변경 직후 격리 SQLite API에서 [개발 12문항](results/dev_20261110_193504.json)과 [골드 36문항](results/gold_20261110_193615.json)을 다시 실행했습니다. 두 세트 모두 검색, 답변, 출처, 보류 정확도가 각각 100%였으며 응답 중앙값은 1.27초와 1.42초였습니다. 기존 자체 작성 문항의 재실행은 회귀 확인이지 독립 평가가 아닙니다. v16도 합성 문서 4건만 다루므로 실제 회사 문서에서의 일반화 성능을 입증하지 않습니다.
+
 ## 지표
 
 - Recall@5: 답변 가능한 각 질문에 필요한 모든 gold section이 상위 5개 검색 결과에 있는 비율
@@ -107,3 +122,7 @@ v8 [첫 실행](results/independent_v8_20261108_210242.json)은 자동 답변 3/
 - 응답 시간: `/api/chat` 호출의 중앙값; 질문 임베딩과 답변 생성, 출처 조립을 포함
 
 기획서 목표는 각각 85%, 80%, 90%, 90%, 중앙값 10초입니다. 핵심 구절 자동 판정은 동의 표현을 놓칠 수 있으므로 실패 답변도 결과 파일에서 직접 검토해야 합니다.
+
+## 조직용 릴리스 검증
+
+`smoke_release.py`는 루프백 웹과 `.invalid` 주소의 격리된 Docker 릴리스 프로젝트에서 관리자·직원 초대, 공유 문서, 읽기/쓰기 권한, 계정 차단, PostgreSQL/pgvector 검색·로컬 모델 답변을 검증합니다. v17 악의적 문구가 답변과 근거 발췌에 나타나지 않는지, 근거 없는 무료 주차 질문을 보류하는지도 확인합니다. `load_release.py`는 합성 문서에 대한 최대 10명의 동시 검색·답변 지연을 측정합니다. `verify_release_restore.py`는 합성 백업을 새 프로젝트에 복원한 후 계정·원본·인덱스를 확인합니다. 실제 조직 데이터의 정확도나 목표 동시 접속 규모를 대체하지 않습니다.

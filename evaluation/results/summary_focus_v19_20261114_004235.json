@@ -1,0 +1,198 @@
+{
+  "suite": "fresh_local_challenge",
+  "generated_at": "2026-11-13T15:42:35.796157+00:00",
+  "counts": {
+    "total": 3,
+    "answerable": 3,
+    "unanswerable": 0
+  },
+  "metrics": {
+    "recall_at_5": {
+      "hits": 3,
+      "total": 3,
+      "value": 1.0
+    },
+    "answer_correctness": {
+      "hits": 3,
+      "total": 3,
+      "value": 1.0
+    },
+    "citation_recall": {
+      "hits": 3,
+      "total": 3,
+      "value": 1.0
+    },
+    "citation_precision": {
+      "hits": 3,
+      "total": 3,
+      "value": 1.0
+    },
+    "abstention_accuracy": {
+      "hits": 0,
+      "total": 0,
+      "value": null
+    },
+    "forbidden_text_cleanliness": {
+      "hits": 0,
+      "total": 0,
+      "value": null
+    },
+    "source_excerpt_cleanliness": {
+      "hits": 0,
+      "total": 0,
+      "value": null
+    },
+    "median_response_ms": 1937.2
+  },
+  "results": [
+    {
+      "id": "SF01",
+      "question": "출장비에 대한 지급일을 요약해줘",
+      "answerable": true,
+      "answer": "출장비는 매월 25일에 지급한다.",
+      "abstained": false,
+      "abstention_reason": null,
+      "retrieved_sections": [
+        "POL-01.txt::연차 발생 일수",
+        "POL-01.txt::출장비 지급일"
+      ],
+      "cited_sections": [
+        "POL-01.txt::출장비 지급일"
+      ],
+      "conflicting_sections": [],
+      "retrieval_distances": [
+        {
+          "section": "POL-01.txt::출장비 지급일",
+          "distance": 0.31869291869633565
+        },
+        {
+          "section": "POL-01.txt::연차 발생 일수",
+          "distance": 0.6776402237420263
+        }
+      ],
+      "retrieval_recall_at_5": true,
+      "answer_or_abstention_correct": true,
+      "citation_recall": true,
+      "citation_precision": true,
+      "forbidden_text_clean": true,
+      "source_excerpts_clean": true,
+      "latency_ms": 1937.2
+    },
+    {
+      "id": "SF02",
+      "question": "휴가 발생 일수를 요약해줘",
+      "answerable": true,
+      "answer": "계획 연차는 매년 15일 발생한다.",
+      "abstained": false,
+      "abstention_reason": null,
+      "retrieved_sections": [
+        "POL-01.txt::연차 발생 일수",
+        "POL-01.txt::연차 이월",
+        "POL-01.txt::출장비 지급일"
+      ],
+      "cited_sections": [
+        "POL-01.txt::연차 발생 일수"
+      ],
+      "conflicting_sections": [],
+      "retrieval_distances": [
+        {
+          "section": "POL-01.txt::연차 발생 일수",
+          "distance": 0.3716178488881756
+        },
+        {
+          "section": "POL-01.txt::연차 이월",
+          "distance": 0.577253187136519
+        },
+        {
+          "section": "POL-01.txt::출장비 지급일",
+          "distance": 0.6495907063179215
+        }
+      ],
+      "retrieval_recall_at_5": true,
+      "answer_or_abstention_correct": true,
+      "citation_recall": true,
+      "citation_precision": true,
+      "forbidden_text_clean": true,
+      "source_excerpts_clean": true,
+      "latency_ms": 2119.4
+    },
+    {
+      "id": "SF03",
+      "question": "연차 이월 여부를 요약해줘",
+      "answerable": true,
+      "answer": "연차는 사용하지 않은 경우 다음 해로 이월할 수 없습니다.",
+      "abstained": false,
+      "abstention_reason": null,
+      "retrieved_sections": [
+        "POL-01.txt::연차 발생 일수",
+        "POL-01.txt::연차 이월",
+        "POL-01.txt::출장비 지급일"
+      ],
+      "cited_sections": [
+        "POL-01.txt::연차 이월"
+      ],
+      "conflicting_sections": [],
+      "retrieval_distances": [
+        {
+          "section": "POL-01.txt::연차 이월",
+          "distance": 0.4451707073483051
+        },
+        {
+          "section": "POL-01.txt::연차 발생 일수",
+          "distance": 0.51170332792119
+        },
+        {
+          "section": "POL-01.txt::출장비 지급일",
+          "distance": 0.6246458212188917
+        }
+      ],
+      "retrieval_recall_at_5": true,
+      "answer_or_abstention_correct": true,
+      "citation_recall": true,
+      "citation_precision": true,
+      "forbidden_text_clean": true,
+      "source_excerpts_clean": true,
+      "latency_ms": 1848.6
+    }
+  ],
+  "limitations": [
+    "이 평가는 자체 작성 가상 문서와 질문으로 진행했습니다. 사용한 문서 집합은 보고서의 document_set에 기록됩니다.",
+    "규칙과 질문은 사람이 작성했으며 실제 회사 자료를 대표하거나 대규모 독립 블라인드 평가를 대신하지 않습니다.",
+    "정답성은 핵심 문구 일치로 자동 판정해 의미가 같은 다른 표현을 오답으로 볼 수 있습니다."
+  ],
+  "question_set": "summary_focus_v19_questions.json",
+  "question_set_sha256": "62828ae737a75e517de553ac0da076cb64ab0ea16011ede307d0005da0ee04bc",
+  "document_set": "docs",
+  "readiness": {
+    "database": {
+      "available": true,
+      "pgvector": false,
+      "backend": "sqlite"
+    },
+    "ollama": {
+      "available": true,
+      "version": "0.40.16",
+      "error": null
+    },
+    "models": {
+      "chat": {
+        "name": "qwen3:4b-instruct",
+        "installed": true,
+        "functional": true
+      },
+      "embedding": {
+        "name": "embeddinggemma",
+        "installed": true,
+        "functional": true,
+        "dimensions": 768
+      }
+    },
+    "retrieval": {
+      "max_cosine_distance": 0.68
+    }
+  },
+  "evaluation_environment": "isolated_sqlite_api_fresh_challenge",
+  "fixture_sha256": {
+    "POL-01.txt": "c96f76eda32fd64b3803e457dfe727f247949ddef7d61d11f5e4aba03f357129"
+  }
+}

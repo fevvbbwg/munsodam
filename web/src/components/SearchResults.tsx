@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowDownToLine, ArrowUpRight, BookOpen, Bookmark, Copy, FileText, LoaderCircle, Pencil, Search } from 'lucide-react'
+import { ArrowDown, ArrowDownToLine, ArrowRight, ArrowUpRight, BookOpen, Bookmark, Copy, FileText, LoaderCircle, Pencil, Search, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { cleanAnswerText } from '../cleanAnswerText'
 import { documentUrl, isPlainLeftClick } from '../documentLinks.mjs'
@@ -8,6 +8,7 @@ import EvidenceContext from './EvidenceContext'
 import HighlightedExcerpt from './HighlightedExcerpt'
 import type { ChatResult, SearchResult } from '../types'
 
+const API = import.meta.env.VITE_API_URL ?? ''
 type RecentSearch = { query: string; mode: 'vector' | 'keyword' | 'hybrid'; view: 'results' | 'answer'; documentId: string | null; scopeLabel?: string }
 
 type SearchResultsProps = {
@@ -19,7 +20,12 @@ type SearchResultsProps = {
   searchMessage: string
   requestFailed: boolean
   results: SearchResult[]
+  documentDiscovery: boolean
+  fullDocumentRequest: boolean
   chatResult: ChatResult | null
+  onClarificationSelect: (query: string) => void
+  onAskFollowUp: (query: string) => void
+  onBrowseWorkGuides: (templateId: string) => void
   answerStyle: 'concise' | 'detailed'
   onAnswerStyleChange: (style: 'concise' | 'detailed') => void
   chatError: string
@@ -51,7 +57,7 @@ type SearchResultsProps = {
 function sourceLocation(source: SearchResult) {
   return source.page_number
     ? `p. ${source.page_number}`
-    : source.section_path || '문서 구간'
+    : source.section_path || source.excerpt.split(/[.!?。！？\n]/u)[0]?.trim().slice(0, 38) || '문서 구간'
 }
 
 function sourceHref(source: SearchResult) {
@@ -251,6 +257,7 @@ function EvidenceCard({
             <span>{documentName}</span> <ArrowUpRight size={12} />
           </a>}
           <span title={`${sourceLocation(source)} · 구간 ${source.chunk_index + 1}`}>{sourceLocation(source)} · 구간 {source.chunk_index + 1}</span>
+          {(source.department || source.effective_date) && <span className="source-policy-meta">{source.department || '담당 부서 미확인'} · {source.effective_date ? `시행 ${source.effective_date}` : '시행일 미확인'}</span>}
           {sourceUnavailable && <span className="evidence-source-missing" role="status" aria-live="polite" aria-atomic="true">원문 문서는 삭제됐어요 · 발췌는 계속 확인할 수 있어요</span>}
         </div>
         <div className="evidence-actions">
@@ -328,8 +335,42 @@ function AnswerCard({
   const cleanAnswer = cleanAnswerText(answer.answer, query, answer.sources)
   const sourcesHeadingRef = useRef<HTMLHeadingElement>(null)
   const hasPolicyConflict = answer.abstained && answer.reason?.includes('규정 값이 문서마다 다릅니다')
-  const displayedSources = hasPolicyConflict ? answer.conflicting_sources ?? [] : answer.sources
+  const displayedSources = hasPolicyConflict ? answer.conflicting_sources ?? [] : answer.abstained ? answer.related_sources ?? answer.sources : answer.sources
   const hasSources = displayedSources.length > 0
+  const [feedbackChoice, setFeedbackChoice] = useState<'helpful' | 'needs_work' | null>(null)
+  const [feedbackPickerOpen, setFeedbackPickerOpen] = useState(false)
+  const [feedbackBusy, setFeedbackBusy] = useState(false)
+  const [feedbackMessage, setFeedbackMessage] = useState('')
+
+  useEffect(() => {
+    setFeedbackChoice(null)
+    setFeedbackPickerOpen(false)
+    setFeedbackMessage('')
+  }, [answer, query])
+
+  async function submitFeedback(rating: 'helpful' | 'needs_work', issue?: 'wrong_source' | 'incomplete' | 'off_topic' | 'no_result' | 'other') {
+    if (feedbackBusy || feedbackChoice) return
+    setFeedbackBusy(true)
+    setFeedbackMessage('')
+    try {
+      const response = await fetch(`${import.meta.env.VITE_API_URL ?? ''}/api/answer-feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: query.slice(0, 500), answer_excerpt: (answer.abstained ? answer.reason || '답을 찾지 못했습니다.' : cleanAnswer).slice(0, 1000), source_chunk_ids: answer.sources.map(source => source.chunk_id), rating, issue }),
+      })
+      if (!response.ok) {
+        const failure = await response.json().catch(() => ({})) as { detail?: string }
+        throw new Error(typeof failure.detail === 'string' ? failure.detail : '피드백을 저장하지 못했어요. 다시 시도해 주세요.')
+      }
+      setFeedbackChoice(rating)
+      setFeedbackPickerOpen(false)
+      setFeedbackMessage('의견을 남겼어요. 고맙습니다.')
+    } catch (error) {
+      setFeedbackMessage(error instanceof Error ? error.message : '피드백을 저장하지 못했어요.')
+    } finally {
+      setFeedbackBusy(false)
+    }
+  }
 
   function showSources() {
     const heading = sourcesHeadingRef.current
@@ -350,17 +391,36 @@ function AnswerCard({
             </div>
           </div>
           {hasSources && <button type="button" className="answer-sources-jump" onClick={showSources}>
-            {hasPolicyConflict ? '충돌 문서' : '근거'} {displayedSources.length}개 보기 <ArrowDown size={13} aria-hidden="true" />
+            {hasPolicyConflict ? '충돌 문서' : answer.abstained ? '관련 문서' : '근거'} {displayedSources.length}개 보기 <ArrowDown size={13} aria-hidden="true" />
           </button>}
         </div>
         <p>{hasPolicyConflict ? '서로 다른 규정이 검색되어 한 가지 답으로 단정할 수 없어요.' : cleanAnswer}</p>
+        {!answer.abstained && answer.claim_sources && answer.claim_sources.length > 0 && (
+          <details className="claim-source-details">
+            <summary>문장별 근거 확인</summary>
+            <ol>
+              {answer.claim_sources.map((claim, index) => (
+                <li key={`${index}-${claim.claim}`}>
+                  <span>{claim.claim}</span>
+                  <span className="claim-source-links">
+                    {claim.chunk_ids.map(chunkId => {
+                      const source = answer.sources.find(item => item.chunk_id === chunkId)
+                      return source ? <a key={chunkId} href={`#answer-source-${chunkId}`}>{documentNameFor(source.document_id, source.filename)} · {sourceLocation(source)}</a> : null
+                    })}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </details>
+        )}
         {answer.abstained ? (
           <>
-            <div className="abstain-hint">
-              <span>{hasPolicyConflict ? '질문에 적용 연도를 넣거나 검색 범위를 문서 하나로 좁혀 다시 물어보세요.' : '관련 자료가 아직 없다면 문서함에서 먼저 추가할 수 있습니다.'}</span>
+            {!hasPolicyConflict && <div className="answer-feedback"><span>이 질문에 답이 있는 문서를 알고 있나요?</span><button type="button" disabled={feedbackBusy || feedbackChoice !== null} onClick={() => void submitFeedback('needs_work', 'no_result')}>검색 실패 알리기</button><span role="status">{feedbackMessage}</span></div>}
+            {(hasPolicyConflict || hasSources || isDocumentScoped && hasOtherSearchableDocuments) && <div className="abstain-hint">
+              <span>{hasPolicyConflict ? '질문에 적용 연도를 넣거나 검색 범위를 문서 하나로 좁혀 다시 물어보세요.' : hasSources ? '아래 문서는 주제가 가까운 자료이며 질문의 답을 확인한 근거는 아니에요.' : '다른 문서에서 다시 찾아볼 수 있습니다.'}</span>
               {isDocumentScoped && hasOtherSearchableDocuments && <button type="button" disabled={busy} onClick={() => onSearchAll(query)}><Search size={12} /> 전체 문서에서 찾기</button>}
-              <button onClick={onBrowseDocuments}>문서함 열기 <ArrowUpRight size={12} /></button>
-            </div>
+              {hasSources && <button onClick={onBrowseDocuments}>자료실 보기 <ArrowUpRight size={12} /></button>}
+            </div>}
             <RecentSearchRecovery searches={recentSearches} busy={busy} canRepeatSearch={canRepeatSearch} onRepeat={onRepeatSearch} onViewHistory={onViewSearchHistory} onClear={onClearRecentSearches} />
           </>
         ) : (
@@ -380,19 +440,35 @@ function AnswerCard({
             </div>
           </div>
         )}
+        {!answer.abstained && <div className="answer-feedback">
+          <div className="answer-feedback-main"><span>이 답변이 도움이 됐나요?</span>
+            <button type="button" disabled={feedbackBusy || feedbackChoice !== null} aria-pressed={feedbackChoice === 'helpful'} onClick={() => void submitFeedback('helpful')}><ThumbsUp size={13} /> 도움 됐어요</button>
+            <button type="button" disabled={feedbackBusy || feedbackChoice !== null} aria-pressed={feedbackChoice === 'needs_work'} aria-expanded={feedbackPickerOpen} onClick={() => setFeedbackPickerOpen(open => !open)}><ThumbsDown size={13} /> 아쉬워요</button>
+          </div>
+          {feedbackPickerOpen && !feedbackChoice && <div className="answer-feedback-issues" role="group" aria-label="개선이 필요한 이유">
+            <span>어떤 점이 아쉬웠나요?</span>
+            {([
+              ['wrong_source', '근거가 맞지 않아요'],
+              ['incomplete', '답이 부족해요'],
+              ['off_topic', '질문과 달라요'],
+              ['other', '그 밖의 문제'],
+            ] as const).map(([issue, label]) => <button key={issue} type="button" disabled={feedbackBusy} onClick={() => void submitFeedback('needs_work', issue)}>{label}</button>)}
+          </div>}
+          <span className="answer-feedback-status" role="status" aria-live="polite">{feedbackMessage}</span>
+        </div>}
       </div>
       {hasSources && (
         <section className="chat-sources" aria-labelledby="answer-sources-heading">
-          <h3 id="answer-sources-heading" ref={sourcesHeadingRef} tabIndex={-1}>{hasPolicyConflict ? '서로 다른 규정의 원문' : '답변 근거'}</h3>
+          <h3 id="answer-sources-heading" ref={sourcesHeadingRef} tabIndex={-1}>{hasPolicyConflict ? '서로 다른 규정의 원문' : answer.abstained ? '주제가 가까운 문서' : '답변 근거'}</h3>
           {displayedSources.map(source => {
             const documentName = documentNameFor(source.document_id, source.filename)
             const sourceUnavailable = sourceAvailabilityFor(source.document_id) === false
             return (
-            <div className="chat-source" key={source.chunk_id}>
+            <div className="chat-source" id={`answer-source-${source.chunk_id}`} key={source.chunk_id}>
               <div className="source-meta">
                 <FileText size={14} />
                 <div className="source-meta-file">
-                  {sourceUnavailable ? <strong className="source-unavailable-name">{documentName}</strong> : <a id={`answer-source-${source.chunk_id}`} className="source-open" href={sourceHref(source)} title={documentName} aria-label={`${documentName} · ${sourceLocation(source)} · 구간 ${source.chunk_index + 1} 원문 열기`} onClick={event => {
+                  {sourceUnavailable ? <strong className="source-unavailable-name">{documentName}</strong> : <a className="source-open" href={sourceHref(source)} title={documentName} aria-label={`${documentName} · ${sourceLocation(source)} · 구간 ${source.chunk_index + 1} 원문 열기`} onClick={event => {
                     if (isPlainLeftClick(event)) {
                       event.preventDefault()
                       event.currentTarget.focus({ preventScroll: true })
@@ -402,6 +478,7 @@ function AnswerCard({
                     <span>{documentName}</span> <ArrowUpRight size={12} />
                   </a>}
                   <span className="source-location" title={`${sourceLocation(source)} · 구간 ${source.chunk_index + 1}`}>{sourceLocation(source)} · 구간 {source.chunk_index + 1}</span>
+                  {(source.department || source.effective_date) && <span className="source-policy-meta">{source.department || '담당 부서 미확인'} · {source.effective_date ? `시행 ${source.effective_date}` : '시행일 미확인'}</span>}
                   {sourceUnavailable && <span className="source-unavailable-note" role="status" aria-live="polite" aria-atomic="true">원문 문서는 삭제됐어요 · 발췌는 계속 확인할 수 있어요</span>}
                 </div>
                 <div className="source-meta-actions">
@@ -432,7 +509,12 @@ export default function SearchResults({
   searchMessage,
   requestFailed,
   results,
+  documentDiscovery,
+  fullDocumentRequest,
   chatResult,
+  onClarificationSelect,
+  onAskFollowUp,
+  onBrowseWorkGuides,
   answerStyle,
   onAnswerStyleChange,
   chatError,
@@ -461,11 +543,34 @@ export default function SearchResults({
   onRetry,
 }: SearchResultsProps) {
   const [downloadAnnouncement, setDownloadAnnouncement] = useState('')
+  const [followUpQuery, setFollowUpQuery] = useState('')
+  const [relatedGuide, setRelatedGuide] = useState<{ id: string; title: string } | null>(null)
   const downloadAnnouncementTimerRef = useRef<number | null>(null)
 
   useEffect(() => () => {
     if (downloadAnnouncementTimerRef.current !== null) window.clearTimeout(downloadAnnouncementTimerRef.current)
   }, [])
+
+  useEffect(() => setFollowUpQuery(''), [query, chatResult])
+
+  useEffect(() => {
+    const topic = [query, ...(chatResult?.sources ?? []).flatMap(source => [source.title || '', source.filename, source.section_path || ''])].join(' ')
+    const category = /출장|출장비|경비/u.test(topic) ? '출장·경비'
+      : /휴가|연차|근태/u.test(topic) ? '인사·근태'
+      : /기기|노트북|계정|보안/u.test(topic) ? 'IT·보안'
+      : null
+    setRelatedGuide(null)
+    if (!category || !chatResult || chatResult.abstained || chatResult.clarification) return
+    const controller = new AbortController()
+    void fetch(`${API}/api/work-guides/templates`, { credentials: 'include', signal: controller.signal })
+      .then(response => response.ok ? response.json() as Promise<{ items?: { id: string; title: string; category: string }[] }> : null)
+      .then(data => {
+        const item = data?.items?.find(template => template.category === category)
+        if (item && !controller.signal.aborted) setRelatedGuide({ id: item.id, title: item.title })
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [chatResult, query])
 
   function announceDownloadStarted(kind: '검색 근거' | '답변') {
     if (downloadAnnouncementTimerRef.current !== null) window.clearTimeout(downloadAnnouncementTimerRef.current)
@@ -479,6 +584,7 @@ export default function SearchResults({
   if (!searchMessage && !chatError && !chatResult && results.length === 0 && !answerPending) return null
 
   const rankedResults = results.map((source, index) => ({ source, rank: index + 1 }))
+  const documentResults = [...new Map(results.map(source => [source.document_id, source])).values()]
   const keywordResults = rankedResults.filter(({ source }) => source.match_type === 'keyword')
   const similarResults = rankedResults.filter(({ source }) => source.match_type !== 'keyword')
   const groupSimilarResults = mode === 'hybrid' && keywordResults.length > 0 && similarResults.length > 0
@@ -505,7 +611,7 @@ export default function SearchResults({
       <div className="results-heading">
         <div className="results-query">
           <div>
-          <span className="section-overline">{chatResult || answerPending ? '답변' : '검색 결과'}</span>
+          <span className="section-overline">{chatResult || answerPending ? '답변' : documentDiscovery ? '문서 찾기' : '검색 결과'}</span>
           <h2 title={query}>{query}</h2>
           </div>
           <button type="button" disabled={busy} onClick={onEditQuery}><Pencil size={13} aria-hidden="true"/> 질문 수정</button>
@@ -513,7 +619,7 @@ export default function SearchResults({
         <div className="results-heading-meta">
           <span className="result-scope-label"><FileText size={13} />{scopeLabel}</span>
           {searchMessage && searchMessage !== '관련 내용을 찾지 못했어요.' && !requestFailed && <span className="result-count" role="status" aria-live="polite">{searchMessage}</span>}
-          {!chatResult && results.length > 0 && !requestFailed && <button
+          {!chatResult && !documentDiscovery && results.length > 0 && !requestFailed && <button
             type="button"
             className="search-results-export"
             title={`현재 표시된 검색 근거 ${results.length}개를 문서 위치와 원문 링크를 포함해 Markdown 파일로 내려받습니다.`}
@@ -531,7 +637,13 @@ export default function SearchResults({
         <LoaderCircle size={17} aria-hidden="true" />
         <span><strong>문서에서 근거를 확인하고 있어요.</strong><small>답변과 출처를 준비하고 있습니다.</small></span>
       </div>}
-      {chatResult && (
+      {chatResult?.clarification && (
+        <div className="answer-clarification" role="group" aria-label="질문 조건 확인">
+          <div><strong>{chatResult.clarification.prompt}</strong><span>기준에 따라 답이 달라질 수 있어 항목을 먼저 골라 주세요.</span></div>
+          <div className="answer-clarification-options">{chatResult.clarification.options.map(option => <button key={option.label} type="button" className="button-secondary" disabled={busy} onClick={() => onClarificationSelect(option.query)}>{option.label}<ArrowRight size={13}/></button>)}</div>
+        </div>
+      )}
+      {chatResult && !chatResult.clarification && (
         <AnswerCard
           answer={chatResult}
           answerStyle={answerStyle}
@@ -561,8 +673,28 @@ export default function SearchResults({
           sourceCopyMessage={sourceCopyMessage}
         />
       )}
+      {chatResult && !chatResult.clarification && !chatResult.abstained && <form className="answer-follow-up" onSubmit={event => { event.preventDefault(); const value = followUpQuery.trim(); if (!value || busy) return; setFollowUpQuery(''); onAskFollowUp(value) }}>
+        <label htmlFor="answer-follow-up-input">이 답변에 이어서 질문</label>
+        <div><input id="answer-follow-up-input" value={followUpQuery} maxLength={500} onChange={event => setFollowUpQuery(event.target.value)} placeholder="예: 숙박비 기준은 자세히 알려줘" disabled={busy}/><button type="submit" className="button-primary" disabled={busy || !followUpQuery.trim()}>질문하기 <ArrowRight size={14}/></button></div>
+        <small>이전 질문의 맥락을 참고하지만, 답변 근거는 게시 문서에서 다시 확인합니다.</small>
+      </form>}
+      {relatedGuide && <div className="answer-guide-link"><span>절차도 확인할 수 있어요 · {relatedGuide.title}</span><button type="button" className="button-secondary" onClick={() => onBrowseWorkGuides(relatedGuide.id)}>업무 가이드 보기 <ArrowUpRight size={13}/></button></div>}
 
-      {results.length > 0 && (
+      {documentDiscovery && results.length > 0 && !requestFailed ? <ol className="document-discovery-list" aria-label="관련 문서">
+        {documentResults.map((source, index) => <li key={source.document_id}>
+          <article className="document-discovery-card">
+            <span className="document-discovery-index">{index + 1}</span>
+            <div className="document-discovery-copy">
+              <strong>{documentNameFor(source.document_id, source.filename)}</strong>
+              <span>{source.department || '담당 부서 미확인'}{source.effective_date ? ` · 시행 ${source.effective_date}` : ''}</span>
+              <small>{sourceLocation(source)}에서 관련 내용을 찾았습니다.</small>
+            </div>
+            <button type="button" className="button-secondary" onClick={() => onSourceOpen(source)} disabled={sourceAvailabilityFor(source.document_id) === false}>
+              <FileText size={14} aria-hidden="true" /> {fullDocumentRequest ? '문서 전체 보기' : '문서 열기'}
+            </button>
+          </article>
+        </li>)}
+      </ol> : results.length > 0 && (
         <ol className="evidence-list">
           {groupSimilarResults ? <>
             {keywordResults.map((item) => <li key={item.source.chunk_id}>{evidenceCard(item)}</li>)}
@@ -594,7 +726,7 @@ export default function SearchResults({
           <RecentSearchRecovery searches={recentSearches} busy={busy} canRepeatSearch={canRepeatSearch} onRepeat={onRepeatSearch} onViewHistory={onViewSearchHistory} onClear={onClearRecentSearches} />
         </>
       )}
-      {results.length > 0 && <p className="search-footnote">결과는 실제 문서에서 가져온 발췌문입니다.</p>}
+      {results.length > 0 && <p className="search-footnote">{documentDiscovery ? fullDocumentRequest ? '문서를 열면 전체 본문을 읽고 원본 파일도 받을 수 있습니다.' : '문서는 게시된 자료에서만 찾았습니다. 문서를 열어 내용을 확인하세요.' : '결과는 실제 문서에서 가져온 발췌문입니다.'}</p>}
     </section>
   )
 }

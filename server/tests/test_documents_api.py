@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from server.app import auth
+from server.app import document_requests
 from server.app import main as api
 from server.app.database import Base
 
@@ -35,6 +36,7 @@ class DocumentApiIntegrationTests(unittest.TestCase):
             patch.object(api, "engine", self.engine),
             patch.object(api, "SessionLocal", self.session_factory),
             patch.object(auth, "SessionLocal", self.session_factory),
+            patch.object(document_requests, "SessionLocal", self.session_factory),
             patch.object(api.settings, "storage_dir", self.storage),
             patch.object(api.settings, "chunk_chars", 24),
             patch.object(api.settings, "chunk_overlap", 4),
@@ -71,6 +73,16 @@ class DocumentApiIntegrationTests(unittest.TestCase):
             files={"file": (filename, content, "text/plain")},
         )
 
+    def publish(self, document):
+        response = self.client.post(f"/api/admin/legacy-documents/{document['id']}/publish", json={
+            "confirm_reviewed": True,
+            "title": Path(document["filename"]).stem,
+            "category": "업무 운영",
+            "subcategory": "협업 절차",
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
     def test_upload_list_detail_download_and_delete_stay_in_isolated_storage(self):
         content = b"# Travel\nKeep the receipt.\nSubmit after returning."
 
@@ -83,6 +95,10 @@ class DocumentApiIntegrationTests(unittest.TestCase):
         self.assertEqual(document["index_status"], "ready")
         self.assertGreaterEqual(document["chunk_count"], 1)
         self.assertEqual(len(list(self.storage.iterdir())), 1)
+
+        self.assertEqual(self.client.get("/api/documents").json(), [])
+        self.assertEqual(self.client.get(f"/api/documents/{document['id']}").status_code, 404)
+        self.publish(document)
 
         listed = self.client.get("/api/documents")
         self.assertEqual(listed.status_code, 200)
@@ -102,6 +118,51 @@ class DocumentApiIntegrationTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/documents").json(), [])
         self.assertEqual(list(self.storage.iterdir()), [])
 
+    def test_authenticated_capabilities_expose_web_features_without_diagnostics(self):
+        with patch.object(api, "_capabilities_cache", None), patch.object(api.httpx, "get") as get_models:
+            get_models.return_value.json.return_value = {"models": [
+                {"name": api.settings.chat_model}, {"name": api.settings.embedding_model},
+            ]}
+            response = self.client.get("/api/capabilities")
+
+        self.assertEqual(response.status_code, 200)
+        capabilities = response.json()
+        self.assertTrue(capabilities["database"]["available"])
+        self.assertTrue(capabilities["models"]["chat"]["available"])
+        self.assertTrue(capabilities["models"]["embedding"]["available"])
+        self.assertTrue(capabilities["original_download"])
+        self.assertNotIn("backend", capabilities["database"])
+        self.assertNotIn("version", capabilities["ollama"])
+
+    def test_capabilities_require_authentication(self):
+        with TestClient(api.app) as anonymous:
+            response = anonymous.get("/api/capabilities")
+        self.assertEqual(response.status_code, 401)
+
+    def test_capabilities_do_not_substitute_other_installed_models(self):
+        with patch.object(api, "_capabilities_cache", None), patch.object(api.httpx, "get") as get_models:
+            get_models.return_value.json.return_value = {"models": [
+                {"name": "another-chat:latest"}, {"name": "another-embedding:latest"},
+            ]}
+            response = self.client.get("/api/capabilities")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["ollama"]["available"])
+        self.assertFalse(response.json()["models"]["chat"]["available"])
+        self.assertFalse(response.json()["models"]["embedding"]["available"])
+
+    def test_production_search_error_does_not_expose_internal_exception(self):
+        with patch.object(api.settings, "app_env", "production"), \
+                patch.object(api.settings, "app_origin", "https://docs.example.invalid"), \
+                patch.object(api, "retrieve_question", side_effect=RuntimeError("private database detail")):
+            response = self.client.post("/api/search", headers={"Origin": "https://docs.example.invalid"}, json={
+                "query": "travel", "mode": "keyword",
+            })
+
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("private database detail", response.text)
+        self.assertIn("문서를 검색하지 못했습니다", response.text)
+
     def test_duplicate_upload_is_rejected_without_creating_a_second_file(self):
         content = b"# Travel\nKeep the receipt."
         first = self.upload(content=content)
@@ -112,7 +173,8 @@ class DocumentApiIntegrationTests(unittest.TestCase):
         self.assertEqual(duplicate.status_code, 409)
         self.assertEqual(duplicate.json()["document_id"], first.json()["id"])
         self.assertEqual(duplicate.json()["filename"], first.json()["filename"])
-        self.assertEqual(len(self.client.get("/api/documents").json()), 1)
+        self.assertEqual(len(self.client.get("/api/documents").json()), 0)
+        self.assertEqual(len(self.client.get("/api/admin/legacy-documents").json()), 1)
         self.assertEqual(len(list(self.storage.iterdir())), 1)
 
     def test_upload_strips_windows_path_from_client_filename(self):
@@ -133,6 +195,44 @@ class DocumentApiIntegrationTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/documents").json(), [])
         self.assertEqual(list(self.storage.iterdir()), [])
 
+    def test_upload_rejects_control_characters_in_filename(self):
+        response = self.upload(filename="unsafe\x7fname.txt")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.get("/api/documents").json(), [])
+        self.assertEqual(list(self.storage.iterdir()), [])
+
+    def test_extraction_limit_rejects_upload_without_storing_file(self):
+        with patch("server.app.extraction.MAX_EXTRACTED_CHARS", 10):
+            response = self.upload(content=b"A document with more than ten characters")
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(self.client.get("/api/documents").json(), [])
+        self.assertEqual(list(self.storage.iterdir()), [])
+
+    def test_partial_storage_write_is_cleaned_up(self):
+        original_write = Path.write_bytes
+
+        def fail_after_partial_write(path, data):
+            original_write(path, data[:3])
+            raise OSError("disk full")
+
+        with patch.object(Path, "write_bytes", fail_after_partial_write):
+            response = self.upload()
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(self.client.get("/api/documents").json(), [])
+        self.assertEqual(list(self.storage.iterdir()), [])
+
+    def test_extraction_retry_reports_limit_without_changing_failed_document(self):
+        with patch.object(api, "extract_text", side_effect=ValueError("temporary parser error")):
+            failed = self.upload().json()
+
+        with patch("server.app.extraction.MAX_EXTRACTED_CHARS", 10):
+            retried = self.client.post(f"/api/admin/legacy-documents/{failed['id']}/extract")
+
+        self.assertEqual(retried.status_code, 413)
+        self.assertEqual(self.client.get("/api/admin/legacy-documents").json()[0]["status"], "failed")
+        self.assertEqual(len(list(self.storage.iterdir())), 1)
+
     def test_failed_extraction_can_be_retried_from_the_stored_original(self):
         real_extract_text = api.extract_text
         with patch.object(api, "extract_text", side_effect=ValueError("temporary parser error")):
@@ -143,19 +243,21 @@ class DocumentApiIntegrationTests(unittest.TestCase):
         self.assertEqual(len(list(self.storage.iterdir())), 1)
 
         with patch.object(api, "extract_text", side_effect=real_extract_text):
-            retried = self.client.post(f"/api/documents/{failed['id']}/extract")
+            retried = self.client.post(f"/api/admin/legacy-documents/{failed['id']}/extract")
 
         self.assertEqual(retried.status_code, 200)
         self.assertEqual(retried.json()["status"], "completed")
         self.assertEqual(retried.json()["index_status"], "ready")
-        self.assertGreater(retried.json()["chunk_count"], 0)
-        self.assertIsNone(retried.json()["error_message"])
+        self.publish(failed)
+        detail = self.client.get(f"/api/documents/{failed['id']}").json()
+        self.assertGreater(detail["chunk_count"], 0)
+        self.assertIsNone(detail["error_message"])
         self.assertEqual(len(list(self.storage.iterdir())), 1)
 
     def test_extraction_retry_rejects_documents_that_are_not_failed(self):
         document = self.upload().json()
 
-        response = self.client.post(f"/api/documents/{document['id']}/extract")
+        response = self.client.post(f"/api/admin/legacy-documents/{document['id']}/extract")
 
         self.assertEqual(response.status_code, 409)
 
@@ -168,6 +270,8 @@ class DocumentApiIntegrationTests(unittest.TestCase):
             filename="leave.txt",
             content=b"# Leave\nLuna requests need manager approval.",
         ).json()
+        self.publish(first)
+        self.publish(second)
 
         scoped = self.client.post("/api/search", json={
             "query": "orbit",
@@ -187,6 +291,7 @@ class DocumentApiIntegrationTests(unittest.TestCase):
     def test_document_text_search_pages_through_ranked_matches(self):
         content = "\n".join(f"needle evidence record {index:02d}." for index in range(30)).encode()
         document = self.upload(filename="many-matches.txt", content=content).json()
+        self.publish(document)
 
         first_page = self.client.get(f"/api/documents/{document['id']}/search", params={"q": "needle", "limit": 10})
         second_page = self.client.get(f"/api/documents/{document['id']}/search", params={"q": "needle", "offset": 10, "limit": 10})
@@ -217,6 +322,7 @@ class DocumentApiIntegrationTests(unittest.TestCase):
             filename="outline.txt",
             content=b"# Travel\nKeep the receipt.\n# Meals\nSave the itemized bill.\n# Taxi\nRecord the destination.",
         ).json()
+        self.publish(document)
 
         first_page = self.client.get(f"/api/documents/{document['id']}/outline?limit=1&offset=0")
         second_page = self.client.get(f"/api/documents/{document['id']}/outline?limit=1&offset=1")

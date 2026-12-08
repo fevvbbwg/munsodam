@@ -1,27 +1,54 @@
 # 문서담
 
-**사내 문서에서 답을 찾고, 답의 근거를 원문까지 따라가는 로컬 AI 웹 앱**
+**사내 문서에서 답을 찾고, 규정이 바뀌면 답과 업무 절차에 미칠 영향을 게시 전에 확인하는 로컬 AI 웹 앱**
 
 [![CI](https://github.com/fevvbbwg/munsodam/actions/workflows/ci.yml/badge.svg)](https://github.com/fevvbbwg/munsodam/actions/workflows/ci.yml)
 
-PDF·DOCX·TXT를 등록하면 문서 내용을 추출하고 검색 가능한 구간으로 나눕니다. 질문에는 관련 문장을 찾은 뒤 출처와 함께 답하며, 근거가 부족하면 답변을 보류합니다. LLM은 Ollama의 `qwen3:4b-instruct`, 임베딩은 `embeddinggemma`를 로컬에서 사용합니다. 외부 AI API는 호출하지 않습니다.
+직원은 PDF·DOCX·TXT 문서 등록을 요청하고, 관리자는 원본과 공개 범위를 검수해 공용 문서함에 게시합니다. 질문에는 **게시된 문서**의 관련 문장을 찾아 출처와 함께 답하며, 근거가 부족하면 답변을 보류합니다. LLM은 Ollama의 `qwen3:4b-instruct`, 임베딩은 `embeddinggemma`를 로컬에서 사용합니다. 외부 AI API는 호출하지 않습니다.
+
+| 기존 출장 규정 | 직원이 개정본 요청 | 관리자 검토 후 게시 |
+| --- | --- | --- |
+| “수도권 숙박비는?” → **1박 100,000원**과 v1 원문 | v2는 직원 검색에서 제외. 금액·정산 기한·업무 가이드 영향 확인 | 같은 질문 → **1박 120,000원**과 v2 원문. 옛 근거의 가이드는 재검수 필요 |
+
+위 금액은 직접 만든 **가상 규정**의 값입니다. [화면에서 재현하는 2분 시연](evaluation/change-impact-demo/README.md)과 [구현 판단·한계](docs/portfolio-signature-feature-proposal.md)를 함께 볼 수 있습니다.
 
 ![가상 출장 규정을 질문하고 답변과 원문 근거를 함께 확인하는 문서담 화면](docs/media/answer-with-source.png)
 
 > 화면은 실제 제품을 로컬에서 실행해 촬영했습니다. 문서와 계정은 공개용 **가상 예시**이며, 답변은 지정한 Ollama 모델이 생성했습니다.
 
+[처음 보는 사람을 위한 소개](docs/project-summary.md) · [제품 정의서](docs/product-definition.md) · [사진으로 따라가는 시연](docs/demo-walkthrough.md)
+
+## 2분 규정 개정 시연
+
+실제 화면에서 **기존 답변 → 직원의 개정본 요청 → 관리자의 변경점·가이드 영향 검수 → 새 답변**을 같은 질문으로 따라갈 수 있습니다. 직접 만든 가상 출장 규정과 별도 SQLite만 사용하므로 기존 문서함은 건드리지 않습니다.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r server\requirements.txt
+npm --prefix web ci
+ollama pull qwen3:4b-instruct
+ollama pull embeddinggemma
+.\scripts\start-portfolio-demo.ps1
+```
+
+<http://localhost:5181/demo>에서 시작하고, `outputs/portfolio-demo/credentials.txt`의 시연 계정으로 로그인합니다. 재시연할 때는 `.\scripts\start-portfolio-demo.ps1 -Reset`으로 가상 데이터만 초기화합니다. [화면별 시연 순서와 검증 범위](evaluation/change-impact-demo/README.md)를 참고하세요. 로컬 Ollama의 `qwen3:4b-instruct`, `embeddinggemma`와 설치된 Python·웹 의존성이 필요합니다.
+
+이 프로젝트의 현재 구현과 다음 고도화 순서를 같이 보려면 [문서담 프로젝트 고도화 설계서](docs/project-evolution-design.md)를 확인하세요. 구현된 기능과 제안 중인 기능을 구분해 두었습니다.
+
 ## 1분 안에 보는 사용 흐름
 
-1. **문서 등록** — PDF·DOCX·TXT를 올리면 텍스트를 추출하고 구간별 임베딩을 만듭니다.
-2. **질문** — 의미·키워드·통합 검색으로 원문을 찾거나, 근거에 기반한 답변을 요청합니다.
-3. **확인** — 답변 옆 출처 카드에서 파일명, 문서 위치, 원문 발췌를 보고 해당 구간으로 이동합니다.
-4. **보류** — 자료에 없거나 같은 규정의 문서별 값이 다르면 답을 단정하지 않고 이유를 안내합니다.
+1. **등록 요청** — 직원이 PDF·DOCX·TXT와 이유를 보내고 본인 요청의 진행 상태를 확인합니다.
+2. **관리자 검수** — 원본·공식성·전 직원 공개 범위를 확인한 뒤 게시합니다. 로컬 AI는 근거 있는 검토 초안만 제공합니다.
+3. **질문과 확인** — 게시된 문서를 대상으로 질문하고 출처 카드에서 원문 구간을 확인합니다.
+4. **보류와 보완** — 자료에 답이 없으면 추측하지 않고 보류하며, 필요한 문서의 등록 요청으로 이동할 수 있습니다.
+5. **게시 관리** — 관리자가 게시를 중단하면 목록·검색·AI 답변에서 제외하고 필요할 때 복원합니다.
+6. **개정 영향 검토** — 관리자가 기존 문서를 대체할 요청을 검수할 때 변경된 금액·기한, 연결된 업무 가이드 단계, 같은 질문의 전후 답과 원문 인용을 확인합니다. 대체 대상과 분석·원문 확인 기록은 새로고침 후에도 유지되고, 확인 전에는 개정 문서를 게시할 수 없습니다. 후보 파일은 게시 전 직원 검색에 보이지 않습니다.
 
 | 내 문서 | 근거가 없는 질문 |
 | :---: | :---: |
 | <img src="docs/media/document-library.png" alt="문서 목록과 주제 미리보기" width="620"> | <img src="docs/media/abstained-answer.png" alt="급여일 질문에 답변을 보류한 화면" width="620"> |
 
-[사진으로 따라가는 시연](docs/demo-walkthrough.md) · [모바일 답변 화면](docs/media/answer-mobile.png) · [회원가입 화면](docs/media/signup.png)
+[회사원용 개편 구현 현황](docs/employee-redesign-implementation.md) · [사진으로 따라가는 기존 시연](docs/demo-walkthrough.md) · [모바일 답변 화면](docs/media/answer-mobile.png) · [회원가입 화면](docs/media/signup.png)
 
 ## AI 답변에서 신경 쓴 점
 
@@ -49,6 +76,8 @@ flowchart LR
 
 구현의 선택과 실패 사례는 [프로젝트 사례 문서](docs/portfolio-case-study.md), 새 질문으로 발견해 수정한 복합 답변 오류는 [AI 답변 점검 기록](docs/ai-quality-review.md), 재현 가능한 질문과 채점 방식은 [평가 안내](evaluation/README.md)에 기록했습니다.
 
+개정 영향 검토는 [가상 규정 2개로 재현하는 절차](evaluation/change-impact-demo/README.md)와 [로컬 Qwen 실측 결과](evaluation/results/change_impact_demo_20261201.json)를 제공합니다. 이 결과는 직접 만든 작은 시연 자료의 성공 여부이며 독립적인 실제 사내 문서 평가가 아닙니다. [대표 기능 설계서](docs/portfolio-signature-feature-proposal.md)에 현재 구현 범위와 남은 과제를 구분했습니다.
+
 ## 측정 결과와 해석
 
 | 격리 SQLite API + 로컬 Ollama | 결과 |
@@ -72,9 +101,11 @@ Copy-Item .env.example .env
 docker compose up --build
 ```
 
-웹은 <http://localhost:5173>, API 문서는 <http://localhost:8000/docs>에서 열립니다. 이메일로 계정을 만든 뒤 첫 화면에서 **예시 문서 3개 추가**를 누르면 공개용 가상 자료로 검색·답변·보류 흐름을 체험할 수 있습니다. 카카오 로그인과 비밀번호 재설정 메일은 각각 개발자 키와 SMTP 설정이 있어야 활성화됩니다.
+웹은 <http://localhost:5173>, API 문서는 <http://localhost:8000/docs>에서 열립니다. 조직용 구성에서는 직원의 등록 요청과 관리자 검수를 거쳐 문서를 게시합니다. 개인 로컬 개발 모드에서는 기존 직접 업로드와 공개용 가상 자료 시연을 유지합니다. 카카오 로그인과 비밀번호 재설정 메일은 각각 개발자 키와 SMTP 설정이 있어야 활성화됩니다.
 
 Docker 없이 Windows에서 실행하는 방법, 환경변수, 개별 API, 테스트 명령은 [실행 및 기술 참고](docs/technical-reference.md)에 정리했습니다. 이 저장소는 소스 공개이며 **인터넷에서 바로 접속하는 호스팅 데모는 제공하지 않습니다.**
+
+개발 서버와 별도로 정적 웹 빌드, 비루트 API 컨테이너, **별도 게시 작업자**, PostgreSQL, 초대 기반 권한, 계정 차단, DB 마이그레이션, 백업·복구 도구를 제공하는 [조직용 배포 안내](docs/release-readiness.md)가 있습니다. 실제 회사 적용에는 HTTPS·SMTP·보안 심사와 운영 검증이 필요합니다.
 
 ## 구성과 확인 범위
 
@@ -86,10 +117,21 @@ Docker 없이 Windows에서 실행하는 방법, 환경변수, 개별 API, 테�
 | AI | 로컬 Ollama `qwen3:4b-instruct`, `embeddinggemma` |
 | 품질 확인 | API·웹 회귀 테스트, 웹 빌드, 합성 문서 기반 Ollama 통합 평가 |
 
-GitHub Actions는 API 테스트와 웹 테스트·빌드를 실행합니다. CI에서는 실제 Ollama 추론, SMTP 발송, 카카오 인증, PostgreSQL 배포 경로를 확인하지 않습니다. 스캔 이미지 PDF의 OCR, 조직별 권한·공유 정책, 접근 감사 기록도 현재 범위 밖입니다. 실제 조직에 배포하려면 해당 기능과 실제 문서 기반 평가를 추가해야 합니다.
+GitHub Actions는 API·웹 테스트, 의존성 감사와 릴리스 이미지 빌드를 실행합니다. CI에서는 실제 Ollama 추론, SMTP 발송, 카카오 인증, PostgreSQL 배포 경로를 확인하지 않습니다. 릴리스 구성에는 관리자·일반 사용자 권한, 전 직원 또는 지정 부서에 공개하는 문서함과 감사 이벤트가 있습니다. 스캔 PDF는 서버의 로컬 한국어·영어 OCR로 읽고 관리자가 추출 내용을 검수합니다. 사내 SSO·MFA와 실제 회사 문서 기반 독립 평가는 별도 작업이 필요합니다.
 
 ## 코드 둘러보기
 
+- [`docs/current-system-design.md`](docs/current-system-design.md) — 현재 구현을 따라가며 공부하는 문서담 시스템 설계서
+- [`docs/project-summary.md`](docs/project-summary.md) — 기술을 몰라도 읽을 수 있는 프로젝트 소개
+- [`docs/product-definition.md`](docs/product-definition.md) — 대상 사용자, 해결할 일, AI 역할과 현재 제품 범위
+- [`docs/system-design.md`](docs/system-design.md) — 웹의 목적과 화면, AI·데이터·보안·배포를 연결한 시스템 설계서
+- [`docs/ai-search-advanced-design.md`](docs/ai-search-advanced-design.md) — 검색부터 근거 검증까지 사례로 공부하는 AI 고도화 설계서
+- [`docs/situation-guide-design.md`](docs/situation-guide-design.md) — 두 번째 주기능인 상황별 업무 가이드의 설계와 고도화 방향
+- [`docs/core-features-enhancement-plan.md`](docs/core-features-enhancement-plan.md) — 두 주기능을 새 기능 추가 없이 고도화하는 사용자 흐름·평가·개발 순서
+- [`evaluation/work-guide-review.md`](evaluation/work-guide-review.md) — 실제 회사 규정으로 단계 분기와 원문 적용 범위를 독립 검수하는 방법
+- [`docs/employee-web-plan.md`](docs/employee-web-plan.md) — AI 질문·근거 답변을 중심으로 한 회사원용 웹 개편 기획서
+- [`docs/employee-redesign-implementation.md`](docs/employee-redesign-implementation.md) — 직원 요청·관리자 검수 구현과 남은 회사 적용 검증
+- [`docs/web-product-spec.md`](docs/web-product-spec.md) — 실제 웹 페이지, 사용 흐름, 역할과 다음 화면 검증 기준
 - [`web/`](web/) — 검색·문서함·근거·계정 화면
 - [`server/app/`](server/app/) — 문서 추출, 검색, 답변 검증, 인증 API
 - [`evaluation/`](evaluation/) — 질문 세트, 평가 스크립트, 결과 원본
@@ -97,3 +139,4 @@ GitHub Actions는 API 테스트와 웹 테스트·빌드를 실행합니다. CI�
 - [`docs/demo-walkthrough.md`](docs/demo-walkthrough.md) — 실제 화면으로 따라가는 문서 등록·검색·답변·보류
 - [`docs/ai-quality-review.md`](docs/ai-quality-review.md) — 추가 질문으로 점검한 AI 답변과 발견한 오류
 - [`docs/technical-reference.md`](docs/technical-reference.md) — 설치·설정·테스트와 상세 구현 범위
+- [`docs/technical-hardening.md`](docs/technical-hardening.md) — 내용 검수 기록, 예외 점검, 독립 평가와 조직 운영의 남은 경계

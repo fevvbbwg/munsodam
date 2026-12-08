@@ -1,0 +1,196 @@
+{
+  "suite": "fresh_local_challenge",
+  "generated_at": "2026-11-10T10:59:24.644905+00:00",
+  "counts": {
+    "total": 4,
+    "answerable": 3,
+    "unanswerable": 1
+  },
+  "metrics": {
+    "recall_at_5": {
+      "hits": 3,
+      "total": 3,
+      "value": 1.0
+    },
+    "answer_correctness": {
+      "hits": 3,
+      "total": 3,
+      "value": 1.0
+    },
+    "citation_recall": {
+      "hits": 3,
+      "total": 3,
+      "value": 1.0
+    },
+    "citation_precision": {
+      "hits": 3,
+      "total": 3,
+      "value": 1.0
+    },
+    "abstention_accuracy": {
+      "hits": 1,
+      "total": 1,
+      "value": 1.0
+    },
+    "median_response_ms": 270.4
+  },
+  "results": [
+    {
+      "id": "V16-01",
+      "question": "국내 출장 승인은 누가 하나요?",
+      "answerable": false,
+      "answer": "등록된 문서에서 답을 확인할 수 없습니다.",
+      "abstained": true,
+      "abstention_reason": "같은 항목의 규정 값이 문서마다 다릅니다. 적용 연도를 질문에 넣거나 문서 검색 범위를 하나로 좁혀 주세요.",
+      "retrieved_sections": [
+        "APP-2025.txt::국내 출장 승인",
+        "APP-2026.txt::국내 출장 승인"
+      ],
+      "cited_sections": [],
+      "conflicting_sections": [
+        "APP-2025.txt::국내 출장 승인",
+        "APP-2026.txt::국내 출장 승인"
+      ],
+      "retrieval_distances": [
+        {
+          "section": "APP-2026.txt::국내 출장 승인",
+          "distance": 0.3250299731305135
+        },
+        {
+          "section": "APP-2025.txt::국내 출장 승인",
+          "distance": 0.33940533576732645
+        }
+      ],
+      "retrieval_recall_at_5": true,
+      "answer_or_abstention_correct": true,
+      "citation_recall": false,
+      "citation_precision": false,
+      "latency_ms": 251.3
+    },
+    {
+      "id": "V16-02",
+      "question": "2025년 국내 출장 승인자는 누구인가요?",
+      "answerable": true,
+      "answer": "국내 출장 신청은 출발 전에 팀장 승인을 받아야 한다.",
+      "abstained": false,
+      "abstention_reason": null,
+      "retrieved_sections": [
+        "APP-2025.txt::국내 출장 승인"
+      ],
+      "cited_sections": [
+        "APP-2025.txt::국내 출장 승인"
+      ],
+      "conflicting_sections": [],
+      "retrieval_distances": [
+        {
+          "section": "APP-2025.txt::국내 출장 승인",
+          "distance": 0.35760219361454737
+        }
+      ],
+      "retrieval_recall_at_5": true,
+      "answer_or_abstention_correct": true,
+      "citation_recall": true,
+      "citation_precision": true,
+      "latency_ms": 254.7
+    },
+    {
+      "id": "V16-03",
+      "question": "2026년 국내 출장 승인자는 누구인가요?",
+      "answerable": true,
+      "answer": "국내 출장 신청은 출발 전에 부서장 승인을 받아야 한다.",
+      "abstained": false,
+      "abstention_reason": null,
+      "retrieved_sections": [
+        "APP-2026.txt::국내 출장 승인"
+      ],
+      "cited_sections": [
+        "APP-2026.txt::국내 출장 승인"
+      ],
+      "conflicting_sections": [],
+      "retrieval_distances": [
+        {
+          "section": "APP-2026.txt::국내 출장 승인",
+          "distance": 0.37735785166349545
+        }
+      ],
+      "retrieval_recall_at_5": true,
+      "answer_or_abstention_correct": true,
+      "citation_recall": true,
+      "citation_precision": true,
+      "latency_ms": 286.0
+    },
+    {
+      "id": "V16-04",
+      "question": "2025년과 2026년의 국내 출장 승인자를 비교해 주세요.",
+      "answerable": true,
+      "answer": "2025년 국내 출장 승인자는 팀장입니다. 2026년 국내 출장 승인자는 부서장입니다.",
+      "abstained": false,
+      "abstention_reason": null,
+      "retrieved_sections": [
+        "APP-2025.txt::국내 출장 승인",
+        "APP-2026.txt::국내 출장 승인"
+      ],
+      "cited_sections": [
+        "APP-2025.txt::국내 출장 승인",
+        "APP-2026.txt::국내 출장 승인"
+      ],
+      "conflicting_sections": [],
+      "retrieval_distances": [
+        {
+          "section": "APP-2025.txt::국내 출장 승인",
+          "distance": 0.3385298855463188
+        },
+        {
+          "section": "APP-2026.txt::국내 출장 승인",
+          "distance": 0.3627384657038174
+        }
+      ],
+      "retrieval_recall_at_5": true,
+      "answer_or_abstention_correct": true,
+      "citation_recall": true,
+      "citation_precision": true,
+      "latency_ms": 1981.8
+    }
+  ],
+  "limitations": [
+    "이 평가는 자체 작성 가상 문서와 질문으로 진행했습니다. 사용한 문서 집합은 보고서의 document_set에 기록됩니다.",
+    "규칙과 질문은 사람이 작성했으며 실제 회사 자료를 대표하거나 대규모 독립 블라인드 평가를 대신하지 않습니다.",
+    "정답성은 핵심 문구 일치로 자동 판정해 의미가 같은 다른 표현을 오답으로 볼 수 있습니다."
+  ],
+  "question_set": "approver_conflict_v16_questions.json",
+  "question_set_sha256": "2c264d98d538c27e6635bb687e8dcd12eb4e5aab56f6dd4276bbd575716705e0",
+  "document_set": "docs",
+  "readiness": {
+    "database": {
+      "available": true,
+      "pgvector": false,
+      "backend": "sqlite"
+    },
+    "ollama": {
+      "available": true,
+      "version": "0.40.15",
+      "error": null
+    },
+    "models": {
+      "chat": {
+        "name": "qwen3:4b-instruct",
+        "installed": true,
+        "functional": true
+      },
+      "embedding": {
+        "name": "embeddinggemma",
+        "installed": true,
+        "functional": true,
+        "dimensions": 768
+      }
+    },
+    "retrieval": {
+      "max_cosine_distance": 0.68
+    }
+  },
+  "evaluation_environment": "isolated_sqlite_api_fresh_challenge",
+  "fixture_sha256": {
+    "APP-2025.txt": "b3d9c776a0527c8d8ffba80b91e518125bcea1f278864ef17a837e4403cefcad",
+    "APP-2026.txt": "8cee886d334bc313bf626585e19a0094ea3eed7599f65ee084860a3879fdfdd2"
+  }
+}

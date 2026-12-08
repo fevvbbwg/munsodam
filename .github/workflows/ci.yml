@@ -29,6 +29,11 @@ jobs:
       - name: Run API unit tests
         run: python -m unittest discover -s server/tests -v
 
+      - name: Audit Python dependencies
+        run: |
+          python -m pip install pip-audit
+          python -m pip_audit -r server/requirements.txt --progress-spinner off
+
   web:
     name: Web tests and build
     runs-on: ubuntu-24.04
@@ -52,5 +57,24 @@ jobs:
       - name: Run web tests
         run: npm test
 
+      - name: Audit web dependencies
+        run: npm audit --audit-level=moderate
+
       - name: Build web app
         run: npm run build
+
+  release-images:
+    name: Release image builds
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Validate release Compose configuration
+        run: docker compose --env-file .env.release.example -f docker-compose.release.yml config --quiet
+
+      - name: Build API release image
+        run: docker build -f server/Dockerfile.release -t munsodam-api:ci server
+
+      - name: Build web release image
+        run: docker build -f web/Dockerfile.release -t munsodam-web:ci web

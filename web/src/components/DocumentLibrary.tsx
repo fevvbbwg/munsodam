@@ -21,8 +21,8 @@ import { countSearchableDocumentChunks, getDocumentChunkSummary, getDocumentLife
 import { preferredScrollBehavior } from '../scrollBehavior'
 import { createTextQueryMatcher } from '../textQuery.mjs'
 import { shouldClearSearchOnEscape } from '../keyboardInput.mjs'
-import { documentUrl, isPlainLeftClick } from '../documentLinks.mjs'
 import type { Doc } from '../types'
+import { CATEGORY_NAMES, subcategoriesFor } from '../documentCategories'
 
 type FileTypeFilter = 'all' | 'pdf' | 'docx' | 'txt'
 type DocumentStatusFilter = 'all' | 'extract_failed' | 'index_failed' | 'attention' | 'searchable' | 'processing'
@@ -32,6 +32,9 @@ type RecentSearch = { query: string; mode: 'vector' | 'keyword' | 'hybrid'; view
 const DOCUMENTS_PER_PAGE = 20
 
 type DocumentLibraryProps = {
+  canManageDocuments: boolean
+  sharedLibrary: boolean
+  allowDemoDocuments: boolean
   documents: Doc[]
   documentNameFor: (document: Doc) => string
   documentsLoaded: boolean
@@ -82,6 +85,7 @@ type DocumentLibraryProps = {
 
 function DocumentRow({
   doc,
+  canManageDocuments,
   isFavorite,
   busy,
   onOpen,
@@ -96,6 +100,7 @@ function DocumentRow({
   onToggleSelection,
 }: {
   doc: Doc
+  canManageDocuments: boolean
   isFavorite: boolean
   busy: boolean
   onOpen: (doc: Doc) => void
@@ -153,18 +158,13 @@ function DocumentRow({
       <a
         className="doc-info doc-open"
         id={`library-document-${doc.id}`}
-        href={documentUrl(doc.id)}
-        onClick={event => {
-          if (isPlainLeftClick(event)) {
-            event.preventDefault()
-            onOpen(doc)
-          }
-        }}
-        title={doc.filename}
+        href={`/api/documents/${encodeURIComponent(doc.id)}/file`}
+        title="원문 파일 열기 또는 다운로드"
       >
         <strong>{doc.filename}</strong>
         <span className="doc-meta">
           {doc.file_type.toUpperCase()} · {getDocumentChunkSummary(doc)}
+          <span className="doc-category">{doc.category ? `${doc.category}${doc.subcategory ? ` / ${doc.subcategory}` : ''}` : '미분류'}</span>
           <span className="doc-date">{new Date(doc.created_at).toLocaleDateString('ko-KR')}</span>
         </span>
         {doc.error_message && <small title={doc.error_message}>{doc.error_message}</small>}
@@ -173,6 +173,13 @@ function DocumentRow({
         <span className={`badge ${documentFailed || indexingFailed ? 'failed' : indexed ? 'completed' : 'processing'}`}>
           {documentFailed ? '파일을 읽지 못했어요' : indexingFailed ? '다시 처리 필요' : extracting ? '파일을 읽는 중' : indexed ? '검색 가능' : '준비 중'}
         </span>
+        <button
+          className="doc-detail-open"
+          type="button"
+          aria-label={`${documentName} 내용 보기`}
+          title="문서 내용과 검색 구간 보기"
+          onClick={() => onOpen(doc)}
+        ><ChevronRight size={15} aria-hidden="true" /><span>내용 보기</span></button>
         {indexed && <button
           className="doc-quick-ask"
           type="button"
@@ -181,12 +188,12 @@ function DocumentRow({
           disabled={busy}
           onClick={() => onAsk(doc)}
         ><Search size={14} aria-hidden="true" /><span>질문하기</span></button>}
-        {indexingFailed && (
+        {canManageDocuments && indexingFailed && (
           <button className="index-button" aria-label={`${documentName} 검색 준비 다시 처리`} disabled={busy} onClick={event => runRecovery(event, () => onIndex(doc))}>
             <RotateCw size={12} /> 다시 처리
           </button>
         )}
-        {documentFailed && (
+        {canManageDocuments && documentFailed && (
           <button className="index-button" aria-label={`${documentName} 원본 다시 읽기`} disabled={busy} onClick={event => runRecovery(event, () => onRetryExtraction(doc))} title="저장된 원본 파일에서 텍스트를 다시 읽습니다.">
             <RefreshCw size={12} /> 다시 읽기
           </button>
@@ -199,14 +206,16 @@ function DocumentRow({
         title={isFavorite ? '즐겨찾기 해제' : '즐겨찾기에 추가'}
         onClick={event => onToggleFavorite(doc.id, event)}
       ><Star size={16} fill={isFavorite ? 'currentColor' : 'none'} /></button>
-      <button className="delete-button" aria-label={`${documentName} 삭제`} disabled={busy} onClick={() => onDelete(doc)}>
+      {canManageDocuments && <button className="delete-button" aria-label={`${documentName} 삭제`} disabled={busy} onClick={() => onDelete(doc)}>
         <Trash2 size={16} />
-      </button>
+      </button>}
     </li>
   )
 }
 
 export default function DocumentLibrary({
+  canManageDocuments,
+  allowDemoDocuments,
   documents,
   documentNameFor,
   documentsLoaded,
@@ -261,6 +270,8 @@ export default function DocumentLibrary({
   const [bulkFavoriteMessage, setBulkFavoriteMessage] = useState('')
   const [noticeExpanded, setNoticeExpanded] = useState(false)
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
+  const [activeCategory, setActiveCategory] = useState('')
+  const [activeSubcategory, setActiveSubcategory] = useState('')
   const filenameFilterRef = useRef<HTMLInputElement>(null)
   const selectionAnchorRef = useRef<string | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -269,7 +280,11 @@ export default function DocumentLibrary({
   const previousPageRef = useRef(currentPage)
   const restoreHeadingAfterRefreshRef = useRef(false)
   const favorites = new Set(favoriteDocumentIds)
-  const visibleDocuments = filteredDocuments.filter(doc => !favoritesOnly || favorites.has(doc.id))
+  const visibleDocuments = filteredDocuments.filter(doc =>
+    (!activeCategory || (activeCategory === '미분류' ? !doc.category : doc.category === activeCategory)) &&
+    (!activeSubcategory || doc.subcategory === activeSubcategory) &&
+    (!favoritesOnly || favorites.has(doc.id)),
+  )
   const pageCount = Math.max(1, Math.ceil(visibleDocuments.length / DOCUMENTS_PER_PAGE))
   const pageStart = (currentPage - 1) * DOCUMENTS_PER_PAGE
   const displayedDocuments = visibleDocuments.slice(pageStart, pageStart + DOCUMENTS_PER_PAGE)
@@ -282,6 +297,7 @@ export default function DocumentLibrary({
   const lastVisibleDocument = Math.min(pageStart + DOCUMENTS_PER_PAGE, visibleDocuments.length)
   const allVisible = visibleDocuments.length === documents.length
   const activeFilterLabels = [
+    activeCategory ? `${activeCategory}${activeSubcategory ? ` / ${activeSubcategory}` : ''}` : '',
     filenameFilter.trim() ? `이름 “${filenameFilter.trim().slice(0, 32)}${filenameFilter.trim().length > 32 ? '…' : ''}”` : '',
     fileTypeFilter !== 'all' ? fileTypeFilter.toUpperCase() : '',
     statusFilter === 'all' ? '' : ({
@@ -294,7 +310,7 @@ export default function DocumentLibrary({
     favoritesOnly ? '즐겨찾기' : '',
   ].filter(Boolean)
   const showDocumentContext = Boolean(documentContext) && activeFilterLabels.length === 0 && !selectionMode
-  const activeMobileFilterCount = [favoritesOnly, fileTypeFilter !== 'all', statusFilter !== 'all', sortOrder !== 'newest'].filter(Boolean).length
+  const activeMobileFilterCount = [Boolean(activeCategory || filenameFilter.trim()), favoritesOnly, fileTypeFilter !== 'all', statusFilter !== 'all', sortOrder !== 'newest'].filter(Boolean).length
   const matchesFilename = createTextQueryMatcher(filenameFilter)
   const searchableCount = documents.filter(doc => getDocumentLifecycle(doc.status, doc.index_status) === 'searchable').length
   const attentionCount = documents.filter(doc => {
@@ -442,9 +458,9 @@ export default function DocumentLibrary({
     <section className="library-section page-library" id="library">
       <div className="section-heading">
         <div>
-          <span className="section-overline">자료실</span>
-          <h1 ref={headingRef} tabIndex={-1}>내 문서 <span className="count">{documents.length}</span></h1>
-          <p>올린 파일을 확인하고 내용을 열어보세요.</p>
+          <span className="section-overline">사내 문서</span>
+          <h1 ref={headingRef} tabIndex={-1}>자료실 <span className="count">{documents.length}</span></h1>
+          <p>관리자가 검수해 게시한 문서를 업무별로 찾고 원문을 확인하세요.</p>
         </div>
         {(documents.length > 0 || !documentsLoaded || Boolean(documentsError)) && <div className="library-actions">
           {documents.length > 0 && <button
@@ -467,7 +483,7 @@ export default function DocumentLibrary({
             <RefreshCw size={14} className={documentsRefreshing ? 'spin' : undefined} /> {documentsRefreshing ? '불러오는 중…' : '새로고침'}
           </button>}
           <button className="button-primary add-button" disabled={busy} onClick={onPickFiles}>
-            <Plus size={17} /> 문서 추가
+            <Plus size={17} /> 문서 등록 요청
           </button>
         </div>}
       </div>
@@ -518,6 +534,19 @@ export default function DocumentLibrary({
         {attentionCount === 0 && searchableCount > 0 && <button className="library-overview-filter" type="button" onClick={onContinueToSearch}>
           문서 검색하기 <Search size={13} />
         </button>}
+      </section>}
+
+      {documents.length > 0 && <section className="library-categories" aria-label="업무별 문서 분류">
+        <div className="library-categories-heading"><div><span className="section-overline">업무별로 찾기</span><h2 aria-label="문서 분류">문서 분류</h2></div><span>분류를 선택해 목록을 좁혀 보세요</span></div>
+        <div className="library-category-list">
+          <button type="button" className={!activeCategory ? 'active' : ''} aria-label={`전체 문서 ${documents.length}개`} aria-pressed={!activeCategory} onClick={() => { setActiveCategory(''); setActiveSubcategory(''); onCurrentPageChange(1) }}>전체 <span>{documents.length}</span></button>
+          {CATEGORY_NAMES.map(name => <button type="button" key={name} className={activeCategory === name ? 'active' : ''} aria-label={`${name} 문서 ${documents.filter(doc => doc.category === name).length}개`} aria-pressed={activeCategory === name} onClick={() => { setActiveCategory(name); setActiveSubcategory(''); onCurrentPageChange(1) }}>{name} <span>{documents.filter(doc => doc.category === name).length}</span></button>)}
+          {documents.some(doc => !doc.category) && <button type="button" className={activeCategory === '미분류' ? 'active' : ''} aria-label={`미분류 문서 ${documents.filter(doc => !doc.category).length}개`} aria-pressed={activeCategory === '미분류'} onClick={() => { setActiveCategory('미분류'); setActiveSubcategory(''); onCurrentPageChange(1) }}>미분류 <span>{documents.filter(doc => !doc.category).length}</span></button>}
+        </div>
+        {activeCategory && activeCategory !== '미분류' && <div className="library-subcategory-list" aria-label={`${activeCategory} 하위 분류`}>
+          <button type="button" className={!activeSubcategory ? 'active' : ''} aria-label={`${activeCategory} 전체 문서`} aria-pressed={!activeSubcategory} onClick={() => { setActiveSubcategory(''); onCurrentPageChange(1) }}>전체</button>
+          {subcategoriesFor(activeCategory).map(name => <button type="button" key={name} className={activeSubcategory === name ? 'active' : ''} aria-label={`${activeCategory} / ${name} 문서 ${documents.filter(doc => doc.category === activeCategory && doc.subcategory === name).length}개`} aria-pressed={activeSubcategory === name} onClick={() => { setActiveSubcategory(name); onCurrentPageChange(1) }}>{name} <span>{documents.filter(doc => doc.category === activeCategory && doc.subcategory === name).length}</span></button>)}
+        </div>}
       </section>}
 
       {documents.length > 0 && <div className="document-toolbar">
@@ -600,8 +629,9 @@ export default function DocumentLibrary({
             <option value="index_failed">다시 처리 필요 · {statusOptionCounts.index_failed}</option>
             <option value="extract_failed">파일 읽기 실패 · {statusOptionCounts.extract_failed}</option>
           </select>
-          {(filenameFilter.trim() || fileTypeFilter !== 'all' || statusFilter !== 'all' || sortOrder !== 'newest' || favoritesOnly) && (
+          {(activeCategory || filenameFilter.trim() || fileTypeFilter !== 'all' || statusFilter !== 'all' || sortOrder !== 'newest' || favoritesOnly) && (
             <button className="clear-filter" type="button" onClick={() => {
+              setActiveCategory(''); setActiveSubcategory('')
               onResetFilters()
               setMobileFiltersOpen(false)
               window.requestAnimationFrame(() => filenameFilterRef.current?.focus())
@@ -652,9 +682,9 @@ export default function DocumentLibrary({
             })
           }}><Star size={13} fill={favoriteSelectedCount === selectedDocuments.length && selectedDocuments.length > 0 ? 'currentColor' : 'none'} /> {favoritableSelectedCount > 0 ? '즐겨찾기 추가' : '즐겨찾기 해제'}</button>
           <button type="button" className="document-selection-clear" disabled={selectedDocuments.length === 0} onClick={() => { selectionAnchorRef.current = null; setSelectedDocumentIds([]); setBulkFavoriteMessage('') }}>선택 해제</button>
-          <button type="button" className="document-selection-delete" disabled={busy || selectedDocuments.length === 0} onClick={() => onDeleteSelectedDocuments(selectedDocuments)}>
+          {canManageDocuments && <button type="button" className="document-selection-delete" disabled={busy || selectedDocuments.length === 0} onClick={() => onDeleteSelectedDocuments(selectedDocuments)}>
             <Trash2 size={14} /> 선택 삭제
-          </button>
+          </button>}
         </div>
         {bulkFavoriteMessage && <span className="document-selection-feedback" role="status" aria-live="polite">{bulkFavoriteMessage}</span>}
       </div>}
@@ -666,7 +696,7 @@ export default function DocumentLibrary({
         className={`documents-card full-documents-card ${documentsLoaded && documents.length === 0 ? 'empty-document-card' : ''} ${draggingOver ? 'drag-over' : ''}`}
         onDragEnter={event => {
           event.preventDefault()
-          if (Array.from(event.dataTransfer.types).includes('Files')) {
+          if (canManageDocuments && Array.from(event.dataTransfer.types).includes('Files')) {
             if (!busy) setDropMessage('')
             setDraggingOver(true)
           }
@@ -685,7 +715,7 @@ export default function DocumentLibrary({
             return
           }
           setDropMessage('')
-          onUploadFiles(event.dataTransfer.files)
+          if (canManageDocuments) onUploadFiles(event.dataTransfer.files)
         }}
       >
         {draggingOver && <div className="drop-overlay" role="status"><FileUp size={21} /><strong>{busy ? '지금 문서를 처리하고 있어요.' : '여기에 놓으면 문서를 추가합니다.'}</strong><span>{busy ? '작업이 끝난 뒤 다시 추가해 주세요.' : 'PDF · DOCX · TXT'}</span></div>}
@@ -724,14 +754,14 @@ export default function DocumentLibrary({
             </span>
             <div>
               <h2 ref={emptyStateHeadingRef} tabIndex={-1}>아직 문서가 없습니다</h2>
-              <span>PDF, DOCX, TXT 파일을 추가하면 이곳에 모입니다.</span>
-              <small className="drop-hint">파일을 이 영역으로 끌어 놓아도 됩니다 · 파일당 20MB</small>
+              <span>문서를 등록 요청하면 관리자가 검수한 뒤 이곳에 게시합니다.</span>
+              <small className="drop-hint">PDF · DOCX · TXT · 파일당 20MB</small>
               <button className="button-primary empty-add-button" disabled={busy} onClick={onPickFiles}>
-                문서 파일 선택 <ArrowUpRight size={13} />
+                문서 등록 요청 <ArrowUpRight size={13} />
               </button>
-              <button className="plain-link" disabled={busy} onClick={onAddDemoDocuments}>
+              {canManageDocuments && allowDemoDocuments && <button className="plain-link" disabled={busy} onClick={onAddDemoDocuments}>
                 가상 예시 문서 3개 추가 <ChevronRight size={14} />
-              </button>
+              </button>}
             </div>
           </div>
         ) : visibleDocuments.length === 0 ? (
@@ -744,6 +774,7 @@ export default function DocumentLibrary({
             {activeFilterLabels.length > 0 && <button className="button-secondary filter-empty-reset" type="button" onClick={() => {
               onCurrentPageChange(1)
               onFavoritesOnlyChange(false)
+              setActiveCategory(''); setActiveSubcategory('')
               onResetFilters()
               window.requestAnimationFrame(() => filenameFilterRef.current?.focus())
             }}>{favoritesOnly && !filenameFilter.trim() && fileTypeFilter === 'all' && statusFilter === 'all' ? '전체 문서 보기' : '검색 조건 초기화'}</button>}
@@ -754,6 +785,7 @@ export default function DocumentLibrary({
               <DocumentRow
                 key={doc.id}
                 doc={doc}
+                canManageDocuments={canManageDocuments}
                 documentNameFor={documentNameFor}
                 isFavorite={favorites.has(doc.id)}
                 busy={busy}
@@ -770,7 +802,7 @@ export default function DocumentLibrary({
             ))}
           </ul>
         )}
-        {documents.length > 0 && <div className="document-drop-hint" aria-label="파일을 끌어 놓아 추가할 수 있습니다">
+        {canManageDocuments && documents.length > 0 && <div className="document-drop-hint" aria-label="파일을 끌어 놓아 추가할 수 있습니다">
           <span><FileUp size={15} aria-hidden="true"/></span>
           <strong>이 영역에 파일을 끌어 놓아 추가</strong>
           <small>PDF · DOCX · TXT · 파일당 20MB 이하</small>
@@ -785,7 +817,7 @@ export default function DocumentLibrary({
 
       <p className="privacy">
         <ShieldCheck size={14} />
-        <span>문서 원문은 외부 AI 서비스로 보내지 않으며, 내 계정의 보관함에서만 확인할 수 있습니다.</span>
+        <span>문서 원문은 외부 AI 서비스로 보내지 않습니다. 게시 문서는 관리자가 설정한 열람 범위의 직원에게 공개됩니다.</span>
       </p>
 
       {documents.length > 0 && recentSearches.length > 0 && activeFilterLabels.length === 0 && !selectionMode && <section className="library-recent-searches" aria-labelledby="library-recent-searches-title">

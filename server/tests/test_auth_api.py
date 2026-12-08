@@ -12,7 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from server.app import auth
 from server.app import main as api
 from server.app.database import Base
-from server.app.models import Document
+from server.app.models import AnswerFeedback, Document, User
 
 
 class AuthApiIntegrationTests(unittest.TestCase):
@@ -63,6 +63,116 @@ class AuthApiIntegrationTests(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 201, response.text)
         return response
+
+    def test_email_inputs_reject_header_controls_and_invalid_shapes(self):
+        for email in ("member\n@company.example", "member@@company.example", "member@localhost"):
+            with self.subTest(email=repr(email)):
+                registration = self.client.post("/api/auth/register", json={
+                    "display_name": "Member", "email": email, "password": self.password,
+                })
+                self.assertEqual(registration.status_code, 422)
+                reset = self.client.post("/api/auth/password-reset/request", json={"email": email})
+                self.assertEqual(reset.status_code, 422)
+        with self.session_factory() as session:
+            self.assertEqual(session.query(User).count(), 0)
+
+    def test_answer_feedback_requires_login_and_stores_a_scoped_rating(self):
+        payload = {
+            "question": "출장 승인자는 누구인가요?",
+            "answer_excerpt": "팀장 승인을 받아야 합니다.",
+            "source_chunk_ids": [str(uuid.uuid4())],
+            "rating": "needs_work",
+            "issue": "wrong_source",
+        }
+        self.assertEqual(self.client.post("/api/answer-feedback", json=payload).status_code, 401)
+        self.register()
+        self.assertEqual(self.client.post(
+            "/api/answer-feedback", json={**payload, "issue": None},
+        ).status_code, 422)
+        self.assertEqual(self.client.post(
+            "/api/answer-feedback", json={**payload, "question": "   "},
+        ).status_code, 422)
+        response = self.client.post("/api/answer-feedback", json=payload)
+        self.assertEqual(response.status_code, 201, response.text)
+        feedback_id = response.json()["id"]
+        listed = self.client.get("/api/answer-feedback")
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual([item["id"] for item in listed.json()["items"]], [feedback_id])
+        with TestClient(api.app) as other_client:
+            other_client.post("/api/auth/register", json={
+                "display_name": "Other User", "email": f"other-{uuid.uuid4()}@example.invalid",
+                "password": self.password,
+            })
+            self.assertEqual(other_client.get("/api/answer-feedback").json()["items"], [])
+            self.assertEqual(other_client.delete(f"/api/answer-feedback/{feedback_id}").status_code, 404)
+        with self.session_factory() as session:
+            rows = session.query(AnswerFeedback).all()
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0].question, payload["question"])
+            self.assertEqual(rows[0].issue, "wrong_source")
+            self.assertEqual(rows[0].source_chunk_ids, payload["source_chunk_ids"])
+        self.assertEqual(self.client.delete(f"/api/answer-feedback/{feedback_id}").status_code, 204)
+        self.assertEqual(self.client.get("/api/answer-feedback").json()["items"], [])
+
+    def test_admin_can_review_reported_answer_and_member_cannot(self):
+        self.register()
+        with self.session_factory.begin() as session:
+            member = session.query(User).filter(User.email == self.email).one()
+            member.role = "member"
+            admin = User(email="feedback-admin@example.invalid", display_name="Reviewer", role="admin")
+            session.add(admin)
+        response = self.client.post("/api/answer-feedback", json={
+            "question": "출장비는 얼마인가요?", "answer_excerpt": "10만원입니다.",
+            "rating": "needs_work", "issue": "incomplete",
+        })
+        feedback_id = response.json()["id"]
+        self.assertEqual(self.client.get("/api/admin/answer-feedback").status_code, 403)
+        api.app.dependency_overrides[auth.get_current_user] = lambda: admin
+        try:
+            queue = self.client.get("/api/admin/answer-feedback")
+            self.assertEqual(queue.status_code, 200)
+            self.assertEqual(queue.json()[0]["id"], feedback_id)
+            resolved = self.client.post(f"/api/admin/answer-feedback/{feedback_id}/resolve", json={
+                "status": "resolved", "note": "원문 확인 후 답변 규칙을 수정했습니다.",
+            })
+            self.assertEqual(resolved.status_code, 200, resolved.text)
+            self.assertEqual(resolved.json()["status"], "resolved")
+        finally:
+            api.app.dependency_overrides.pop(auth.get_current_user, None)
+        self.assertEqual(self.client.get("/api/answer-feedback").json()["items"][0]["status"], "resolved")
+
+    def test_answer_feedback_history_can_reach_older_records(self):
+        self.register()
+        with self.session_factory() as session:
+            user = session.query(User).filter(User.email == self.email).one()
+            for index in range(25):
+                session.add(AnswerFeedback(
+                    user_id=user.id, question=f"질문 {index}", answer_excerpt="답변",
+                    rating="helpful", source_chunk_ids=[],
+                ))
+            session.commit()
+        first = self.client.get("/api/answer-feedback").json()
+        second = self.client.get("/api/answer-feedback?offset=20").json()
+        self.assertEqual((len(first["items"]), first["has_more"]), (20, True))
+        self.assertEqual((len(second["items"]), second["has_more"]), (5, False))
+        self.assertTrue({item["id"] for item in first["items"]}.isdisjoint(
+            {item["id"] for item in second["items"]},
+        ))
+
+    def test_answer_feedback_limits_repeated_submissions(self):
+        self.register()
+        with self.session_factory() as session:
+            user = session.query(User).filter(User.email == self.email).one()
+            for index in range(60):
+                session.add(AnswerFeedback(
+                    user_id=user.id, question=f"질문 {index}", answer_excerpt="답변",
+                    rating="helpful", source_chunk_ids=[],
+                ))
+            session.commit()
+        response = self.client.post("/api/answer-feedback", json={
+            "question": "새 질문", "answer_excerpt": "새 답변", "rating": "helpful",
+        })
+        self.assertEqual(response.status_code, 429, response.text)
 
     def test_register_login_me_and_logout_round_trip(self):
         registered = self.register()
@@ -120,7 +230,11 @@ class AuthApiIntegrationTests(unittest.TestCase):
         self.register()
         first_account_documents = self.client.get("/api/documents")
         self.assertEqual(first_account_documents.status_code, 200, first_account_documents.text)
-        self.assertEqual([item["id"] for item in first_account_documents.json()], [document_id])
+        self.assertEqual(first_account_documents.json(), [])
+        with self.session_factory() as db:
+            claimed = db.get(Document, uuid.UUID(document_id))
+            self.assertEqual(str(claimed.owner_id), self.client.get("/api/auth/me").json()["id"])
+            self.assertEqual(claimed.publication_status, "legacy_review")
 
         second_account = self.client.post("/api/auth/register", json={
             "display_name": "Another User",
@@ -234,6 +348,56 @@ class AuthApiIntegrationTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 307)
         self.assertEqual(self.client.cookies.get("munsodam_oauth_return").strip('"'), "/")
+
+    def test_kakao_callback_does_not_reactivate_disabled_email_account(self):
+        self.register()
+        with self.session_factory() as db:
+            account = db.query(User).filter(User.email == self.email).one()
+            account.is_active = False
+            db.commit()
+
+        with patch.object(api.settings, "kakao_client_id", "local-test-kakao-key"):
+            started = self.client.get("/api/auth/kakao", follow_redirects=False)
+            state = parse_qs(urlsplit(started.headers["location"]).query)["state"][0]
+            token_response = Mock()
+            token_response.json.return_value = {"access_token": "local-test-token"}
+            profile_response = Mock()
+            profile_response.json.return_value = {"id": 444222, "kakao_account": {
+                "is_email_verified": True, "email": self.email,
+            }}
+            with patch.object(api.httpx, "post", return_value=token_response), \
+                    patch.object(api.httpx, "get", return_value=profile_response):
+                callback = self.client.get("/api/auth/kakao/callback", params={
+                    "code": "local-test-code", "state": state,
+                }, follow_redirects=False)
+
+        self.assertEqual(callback.status_code, 403)
+        with self.session_factory() as db:
+            account = db.query(User).filter(User.email == self.email).one()
+            self.assertIsNone(account.kakao_id)
+
+    def test_kakao_callback_bounds_profile_and_rejects_invalid_email(self):
+        with patch.object(api.settings, "kakao_client_id", "local-test-kakao-key"):
+            started = self.client.get("/api/auth/kakao", follow_redirects=False)
+            state = parse_qs(urlsplit(started.headers["location"]).query)["state"][0]
+            token_response = Mock()
+            token_response.json.return_value = {"access_token": "local-test-token"}
+            profile_response = Mock()
+            profile_response.json.return_value = {"id": 444333, "kakao_account": {
+                "is_email_verified": True, "email": "unsafe\n@example.invalid",
+                "profile": {"nickname": "N" * 120},
+            }}
+            with patch.object(api.httpx, "post", return_value=token_response), \
+                    patch.object(api.httpx, "get", return_value=profile_response):
+                callback = self.client.get("/api/auth/kakao/callback", params={
+                    "code": "local-test-code", "state": state,
+                }, follow_redirects=False)
+
+        self.assertEqual(callback.status_code, 303)
+        with self.session_factory() as db:
+            account = db.query(User).filter(User.kakao_id == "444333").one()
+            self.assertIsNone(account.email)
+            self.assertEqual(len(account.display_name), 80)
 
 
 if __name__ == "__main__":

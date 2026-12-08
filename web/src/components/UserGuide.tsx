@@ -4,6 +4,8 @@ import { createTextQueryMatcher } from '../textQuery.mjs'
 import { shouldClearSearchOnEscape } from '../keyboardInput.mjs'
 
 type UserGuideProps = {
+  sharedLibrary: boolean
+  canManageDocuments: boolean
   onBack: () => void
   onOpenSearch: () => void
   onOpenDocuments: () => void
@@ -80,6 +82,10 @@ const questions: GuideQuestion[] = [
     actionTarget: 'search',
   },
   {
+    title: '답변이 틀리거나 도움이 되지 않으면 어떻게 하나요?',
+    body: '답변 아래의 “도움 됐어요” 또는 “아쉬워요”를 누르세요. 아쉬운 경우 근거 오류, 답변 누락, 질문 불일치 등 이유를 고를 수 있습니다. 남긴 평가는 내 계정에서 확인하거나 삭제할 수 있습니다.',
+  },
+  {
     title: '문서가 검색되지 않아요.',
     body: '“파일을 읽는 중” 또는 “준비 중”이면 처리가 끝날 때까지 기다려 주세요.\n\n“파일을 읽지 못했어요”면 저장된 원본을 다시 읽고, “다시 처리 필요”면 검색 준비를 다시 시도하세요. 같은 오류가 이어지면 PDF·DOCX·TXT 형식과 20MB 제한, 파일 손상 여부를 확인해 수정본을 올려 주세요.\n\n검색 준비가 끝났는데도 찾지 못하면 문서에 적힌 표현을 정확한 단어 방식으로 검색해 보세요.',
     action: '문서함에서 상태 확인',
@@ -94,7 +100,7 @@ const questions: GuideQuestion[] = [
   },
   {
     title: '예시 문서를 추가하면 실제 자료로 검색되나요?',
-    body: '예시 문서는 기능을 살펴보기 위한 가상 자료입니다. 버튼을 누르면 문서함에 등록되어 실제 검색과 답변에 사용되며, 필요 없으면 문서함에서 삭제할 수 있습니다.',
+    body: '예시 문서는 기능을 살펴보기 위한 가상 자료입니다. 관리자가 추가해도 바로 검색에 노출되지 않고 재검토 목록에 들어갑니다. 원본과 공개 범위를 확인해 게시한 뒤에 검색과 AI 답변에 사용됩니다.',
   },
   {
     title: '스캔한 PDF도 읽을 수 있나요?',
@@ -106,40 +112,52 @@ const questions: GuideQuestion[] = [
   },
 ]
 
-export default function UserGuide({ onBack, onOpenSearch, onOpenDocuments }: UserGuideProps) {
+export default function UserGuide({ sharedLibrary, canManageDocuments, onBack, onOpenSearch, onOpenDocuments }: UserGuideProps) {
   const [faqQuery, setFaqQuery] = useState('')
   const faqInputRef = useRef<HTMLInputElement>(null)
   const visibleQuestions = useMemo(() => {
     const matchesQuestion = createTextQueryMatcher(faqQuery)
-    return questions.filter(question => matchesQuestion([question.title, question.body]))
-  }, [faqQuery])
-  const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
-  const searchShortcut = isMac ? '⌘ K' : 'Ctrl K'
-  const documentFindShortcut = isMac ? '⌘ F' : 'Ctrl F'
-
+    return questions.filter(question => !sharedLibrary || question.title !== '예시 문서를 추가하면 실제 자료로 검색되나요?').map(question => {
+      if (!sharedLibrary) return question
+      if (question.title === '계정을 만들면 기존 문서는 어떻게 되나요?') return {
+        ...question, title: '회사 문서는 누가 볼 수 있나요?',
+        body: '초대받아 가입한 직원은 같은 사내 문서를 검색하고 원문을 볼 수 있습니다. 문서 추가·삭제·재처리는 관리자만 할 수 있습니다. 검색 기록과 즐겨찾기는 현재 브라우저에 보관됩니다.',
+      }
+      if (question.title === '문서를 여러 개 선택해 정리할 수 있나요?') return {
+        ...question, body: canManageDocuments ? question.body : '여러 문서를 선택해 즐겨찾기를 한꺼번에 추가하거나 해제할 수 있습니다. 문서 삭제는 관리자에게 요청해 주세요.',
+      }
+      if (question.title === '문서가 검색되지 않아요.' && !canManageDocuments) return {
+        ...question, body: '문서가 준비 중이면 잠시 기다려 주세요. 파일 읽기나 검색 준비가 실패했다면 관리자에게 재처리를 요청해 주세요. 준비가 끝난 문서도 찾지 못하면 정확한 단어 방식으로 다시 검색해 보세요.',
+      }
+      return question
+    }).filter(question => matchesQuestion([question.title, question.body]))
+  }, [faqQuery, sharedLibrary, canManageDocuments])
   return (
     <section className="guide-page">
       <div className="guide-hero">
         <div className="guide-hero-copy">
           <button className="back-link" onClick={onBack}><ArrowLeft size={16} /> 검색으로 돌아가기</button>
           <span className="page-kicker">사용 안내</span>
-          <h1 tabIndex={-1}>파일을 올리고, 찾고,<br />원문에서 확인하세요.</h1>
-          <p>문서 올리는 방법과 검색 결과가 기대와 다를 때 확인할 내용을 모았습니다.</p>
-          <button className="button-primary" onClick={onOpenDocuments}>내 문서 열기 <ArrowUpRight size={14} /></button>
+          <h1 tabIndex={-1}>{canManageDocuments ? '파일을 올리고, 찾고,' : '사내 문서를 찾고,'}<br />원문에서 확인하세요.</h1>
+          <p>{canManageDocuments ? '문서가 있으면 질문을 적어 보세요. 아직 없다면 문서함에서 먼저 파일을 추가하면 됩니다.' : '공유 문서에 질문을 적고, 답의 출처를 눌러 원문을 확인하세요.'}</p>
+          <div className="guide-hero-actions">
+            <button className="button-primary" onClick={onOpenSearch}>질문해 보기 <ArrowUpRight size={14} /></button>
+            <button className="button-secondary" onClick={onOpenDocuments}>{sharedLibrary ? '사내 문서 보기' : '내 문서 보기'}</button>
+          </div>
         </div>
-        <aside className="guide-shortcuts" aria-label="빠른 키보드 단축키">
+        <aside className="guide-shortcuts" aria-label="검색과 답변의 차이">
           <div className="guide-shortcuts-heading">
-            <strong>자주 쓰는 단축키</strong>
-            <span>화면을 옮기지 않고 바로 열기</span>
+            <strong>어떤 버튼을 누를까요?</strong>
+            <span>질문을 적은 뒤 원하는 결과를 고르세요.</span>
           </div>
           <div className="guide-shortcut-list">
             <article>
-              <kbd>{searchShortcut}</kbd>
-              <div><strong>질문 바꾸기</strong><span>어느 화면에서든 입력란으로 이동해 기존 질문을 선택합니다.</span></div>
+              <span className="guide-choice-icon"><MessageCircleQuestion size={16} aria-hidden="true" /></span>
+              <div><strong>답변 보기</strong><span>관련 문서를 읽어 짧은 답과 출처를 보여 줍니다.</span></div>
             </article>
             <article>
-              <kbd>{documentFindShortcut}</kbd>
-              <div><strong>문서 안에서 다시 찾기</strong><span>상세 화면의 현재 문서 검색을 엽니다.</span></div>
+              <span className="guide-choice-icon"><Search size={16} aria-hidden="true" /></span>
+              <div><strong>검색</strong><span>관련 원문 문장을 나열해 직접 읽을 수 있습니다.</span></div>
             </article>
           </div>
         </aside>
@@ -151,7 +169,9 @@ export default function UserGuide({ onBack, onOpenSearch, onOpenDocuments }: Use
           <h2 id="guide-steps-title">세 단계로 시작합니다</h2>
         </div>
         <div className="guide-steps">
-          {steps.map(step => (
+          {steps.map(step => step.number === '01' && !canManageDocuments ? {
+            ...step, title: '공유 문서를 엽니다', description: '관리자가 등록한 PDF, DOCX, TXT 문서를 문서함에서 확인합니다.',
+          } : step).map(step => (
             <article key={step.number}>
               <div className="guide-step-top"><span>{step.number}</span><i>{step.icon}</i></div>
               <h3>{step.title}</h3>

@@ -1,0 +1,37 @@
+[
+  {
+    "id": "SQ01",
+    "question": "출장 정산 기한과 증빙을 요약해줘",
+    "answerable": true,
+    "required_sections": ["EXP-01-S2"],
+    "must_include": ["7일", "영수증"]
+  },
+  {
+    "id": "SQ02",
+    "question": "출장 식비 한도를 요약해줘",
+    "answerable": true,
+    "required_sections": ["EXP-01-S3"],
+    "must_include": ["25,000원"]
+  },
+  {
+    "id": "SQ03",
+    "question": "출장비 지급일을 요약해줘",
+    "answerable": false,
+    "required_sections": [],
+    "must_include": []
+  },
+  {
+    "id": "SQ04",
+    "question": "휴가 발생 일수를 요약해줘",
+    "answerable": false,
+    "required_sections": [],
+    "must_include": []
+  },
+  {
+    "id": "SQ05",
+    "question": "노트북 분실 대응을 요약해줘",
+    "answerable": true,
+    "required_sections": ["IT-01-S2"],
+    "must_include": ["1시간", "IT 담당자", "관리자"]
+  }
+]

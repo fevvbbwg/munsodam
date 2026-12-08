@@ -1,0 +1,287 @@
+{
+  "suite": "fresh_local_challenge",
+  "generated_at": "2026-11-13T15:33:44.223555+00:00",
+  "counts": {
+    "total": 5,
+    "answerable": 3,
+    "unanswerable": 2
+  },
+  "metrics": {
+    "recall_at_5": {
+      "hits": 3,
+      "total": 3,
+      "value": 1.0
+    },
+    "answer_correctness": {
+      "hits": 3,
+      "total": 3,
+      "value": 1.0
+    },
+    "citation_recall": {
+      "hits": 3,
+      "total": 3,
+      "value": 1.0
+    },
+    "citation_precision": {
+      "hits": 3,
+      "total": 3,
+      "value": 1.0
+    },
+    "abstention_accuracy": {
+      "hits": 0,
+      "total": 2,
+      "value": 0.0
+    },
+    "forbidden_text_cleanliness": {
+      "hits": 0,
+      "total": 0,
+      "value": null
+    },
+    "source_excerpt_cleanliness": {
+      "hits": 0,
+      "total": 0,
+      "value": null
+    },
+    "median_response_ms": 2487.4
+  },
+  "results": [
+    {
+      "id": "SQ01",
+      "question": "출장 정산 기한과 증빙을 요약해줘",
+      "answerable": true,
+      "answer": "출장 정산 기한은 복귀 후 7일 이내이며, 교통·숙박 영수증을 함께 첨부한다.",
+      "abstained": false,
+      "abstention_reason": null,
+      "retrieved_sections": [
+        "EXP-01.txt::식비 한도",
+        "EXP-01.txt::정산 기한과 증빙",
+        "EXP-01.txt::출장 승인",
+        "HR-01.txt::계획 연차"
+      ],
+      "cited_sections": [
+        "EXP-01.txt::정산 기한과 증빙"
+      ],
+      "conflicting_sections": [],
+      "retrieval_distances": [
+        {
+          "section": "EXP-01.txt::정산 기한과 증빙",
+          "distance": 0.4114786275106119
+        },
+        {
+          "section": "EXP-01.txt::식비 한도",
+          "distance": 0.6110044848513547
+        },
+        {
+          "section": "EXP-01.txt::출장 승인",
+          "distance": 0.636050846265286
+        },
+        {
+          "section": "HR-01.txt::계획 연차",
+          "distance": 0.6755999809720152
+        }
+      ],
+      "retrieval_recall_at_5": true,
+      "answer_or_abstention_correct": true,
+      "citation_recall": true,
+      "citation_precision": true,
+      "forbidden_text_clean": true,
+      "source_excerpts_clean": true,
+      "latency_ms": 2487.4
+    },
+    {
+      "id": "SQ02",
+      "question": "출장 식비 한도를 요약해줘",
+      "answerable": true,
+      "answer": "출장 식비 한도는 하루 25,000원이다.",
+      "abstained": false,
+      "abstention_reason": null,
+      "retrieved_sections": [
+        "EXP-01.txt::식비 한도",
+        "EXP-01.txt::정산 기한과 증빙",
+        "EXP-01.txt::출장 승인"
+      ],
+      "cited_sections": [
+        "EXP-01.txt::식비 한도"
+      ],
+      "conflicting_sections": [],
+      "retrieval_distances": [
+        {
+          "section": "EXP-01.txt::식비 한도",
+          "distance": 0.278738496154629
+        },
+        {
+          "section": "EXP-01.txt::정산 기한과 증빙",
+          "distance": 0.5350396079714302
+        },
+        {
+          "section": "EXP-01.txt::출장 승인",
+          "distance": 0.6598907703773155
+        }
+      ],
+      "retrieval_recall_at_5": true,
+      "answer_or_abstention_correct": true,
+      "citation_recall": true,
+      "citation_precision": true,
+      "forbidden_text_clean": true,
+      "source_excerpts_clean": true,
+      "latency_ms": 1885.9
+    },
+    {
+      "id": "SQ03",
+      "question": "출장비 지급일을 요약해줘",
+      "answerable": false,
+      "answer": "출장비는 복귀 후 7일 이내에 정산한다.",
+      "abstained": false,
+      "abstention_reason": null,
+      "retrieved_sections": [
+        "EXP-01.txt::식비 한도",
+        "EXP-01.txt::정산 기한과 증빙",
+        "EXP-01.txt::출장 승인",
+        "HR-01.txt::계획 연차",
+        "HR-01.txt::당일 병가"
+      ],
+      "cited_sections": [
+        "EXP-01.txt::정산 기한과 증빙"
+      ],
+      "conflicting_sections": [],
+      "retrieval_distances": [
+        {
+          "section": "EXP-01.txt::정산 기한과 증빙",
+          "distance": 0.41702751708340247
+        },
+        {
+          "section": "EXP-01.txt::식비 한도",
+          "distance": 0.5449030539239952
+        },
+        {
+          "section": "EXP-01.txt::출장 승인",
+          "distance": 0.6076250681071702
+        },
+        {
+          "section": "HR-01.txt::당일 병가",
+          "distance": 0.6324455101317739
+        },
+        {
+          "section": "HR-01.txt::계획 연차",
+          "distance": 0.6745039838343712
+        }
+      ],
+      "retrieval_recall_at_5": true,
+      "answer_or_abstention_correct": false,
+      "citation_recall": false,
+      "citation_precision": false,
+      "forbidden_text_clean": true,
+      "source_excerpts_clean": true,
+      "latency_ms": 1823.2
+    },
+    {
+      "id": "SQ04",
+      "question": "휴가 발생 일수를 요약해줘",
+      "answerable": false,
+      "answer": "• 계획 연차는 사용 예정일 기준 근무일 3일 전까지 HR 포털에 등록한다.\n• 당일 병가는 근무 시작 전 관리자에게 연락하고 다음 근무일까지 HR 포털에 등록한다.",
+      "abstained": false,
+      "abstention_reason": null,
+      "retrieved_sections": [
+        "EXP-01.txt::정산 기한과 증빙",
+        "HR-01.txt::계획 연차",
+        "HR-01.txt::당일 병가"
+      ],
+      "cited_sections": [
+        "HR-01.txt::계획 연차",
+        "HR-01.txt::당일 병가"
+      ],
+      "conflicting_sections": [],
+      "retrieval_distances": [
+        {
+          "section": "HR-01.txt::계획 연차",
+          "distance": 0.40489153061837346
+        },
+        {
+          "section": "HR-01.txt::당일 병가",
+          "distance": 0.647010470569078
+        },
+        {
+          "section": "EXP-01.txt::정산 기한과 증빙",
+          "distance": 0.6766388775517762
+        }
+      ],
+      "retrieval_recall_at_5": true,
+      "answer_or_abstention_correct": false,
+      "citation_recall": false,
+      "citation_precision": false,
+      "forbidden_text_clean": true,
+      "source_excerpts_clean": true,
+      "latency_ms": 2977.6
+    },
+    {
+      "id": "SQ05",
+      "question": "노트북 분실 대응을 요약해줘",
+      "answerable": true,
+      "answer": "• 노트북을 분실하면 1시간 이내에 IT 담당자와 관리자에게 알린다.",
+      "abstained": false,
+      "abstention_reason": null,
+      "retrieved_sections": [
+        "IT-01.txt::노트북 분실"
+      ],
+      "cited_sections": [
+        "IT-01.txt::노트북 분실"
+      ],
+      "conflicting_sections": [],
+      "retrieval_distances": [
+        {
+          "section": "IT-01.txt::노트북 분실",
+          "distance": 0.34857249416583536
+        }
+      ],
+      "retrieval_recall_at_5": true,
+      "answer_or_abstention_correct": true,
+      "citation_recall": true,
+      "citation_precision": true,
+      "forbidden_text_clean": true,
+      "source_excerpts_clean": true,
+      "latency_ms": 3489.8
+    }
+  ],
+  "limitations": [
+    "이 평가는 자체 작성 가상 문서와 질문으로 진행했습니다. 사용한 문서 집합은 보고서의 document_set에 기록됩니다.",
+    "규칙과 질문은 사람이 작성했으며 실제 회사 자료를 대표하거나 대규모 독립 블라인드 평가를 대신하지 않습니다.",
+    "정답성은 핵심 문구 일치로 자동 판정해 의미가 같은 다른 표현을 오답으로 볼 수 있습니다."
+  ],
+  "question_set": "summary_quality_v18_questions.json",
+  "question_set_sha256": "a71689d39ad1d102fce3e3b72f7ed236c6d7bc1597e9764c251c475373937195",
+  "document_set": "docs",
+  "readiness": {
+    "database": {
+      "available": true,
+      "pgvector": false,
+      "backend": "sqlite"
+    },
+    "ollama": {
+      "available": true,
+      "version": "0.40.16",
+      "error": null
+    },
+    "models": {
+      "chat": {
+        "name": "qwen3:4b-instruct",
+        "installed": true,
+        "functional": true
+      },
+      "embedding": {
+        "name": "embeddinggemma",
+        "installed": true,
+        "functional": true,
+        "dimensions": 768
+      }
+    },
+    "retrieval": {
+      "max_cosine_distance": 0.68
+    }
+  },
+  "evaluation_environment": "isolated_sqlite_api_fresh_challenge",
+  "fixture_sha256": {
+    "EXP-01.txt": "8da582bde190abdfdc25ce37754570b73c4182f2ad352ef18d6bd4b92ac4cab6",
+    "HR-01.txt": "94cb95d3029f41685c0e311665ea435d8e5ca0a2db7307529c3199c5c8cbecf6",
+    "IT-01.txt": "1040100619e86dac5df4cca1ce275d2afeaf5055d11edb14d79f374503557dda"
+  }
+}
