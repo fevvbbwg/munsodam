@@ -1,5 +1,7 @@
 # 문서담
 
+![문서담: 문서 개정 전후를 검토하고 게시된 근거로 답하는 로컬 AI 앱](docs/media/portfolio-cover.svg)
+
 **사내 문서에서 답을 찾고, 규정이 바뀌면 답과 업무 절차에 미칠 영향을 게시 전에 확인하는 로컬 AI 웹 앱**
 
 [![CI](https://github.com/fevvbbwg/munsodam/actions/workflows/ci.yml/badge.svg)](https://github.com/fevvbbwg/munsodam/actions/workflows/ci.yml)

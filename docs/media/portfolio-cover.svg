@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="title desc">
+  <title id="title">문서담</title>
+  <desc id="desc">문서 개정 전후를 비교하고 게시된 근거로 답하는 로컬 AI 웹 앱</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1">
+      <stop stop-color="#163a34"/>
+      <stop offset="1" stop-color="#102c29"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="320" rx="24" fill="url(#bg)"/>
+  <circle cx="72" cy="304" r="146" fill="#4d8069" opacity=".18"/>
+  <circle cx="675" cy="-75" r="180" fill="#6a9277" opacity=".11"/>
+  <g font-family="Arial, 'Noto Sans KR', sans-serif">
+    <text x="67" y="72" fill="#bce1ad" font-size="17" font-weight="700" letter-spacing="3">LOCAL AI · DOCUMENT REVIEW</text>
+    <text x="66" y="154" fill="#fffdf3" font-size="58" font-weight="800">문서담</text>
+    <text x="68" y="204" fill="#d9e8db" font-size="23">규정이 바뀌면, 답과 출처도 함께 확인합니다.</text>
+    <text x="68" y="264" fill="#acd0b5" font-size="17">등록 요청 → 관리자 검토 → 게시 → 근거 있는 답변</text>
+    <rect x="760" y="52" width="165" height="216" rx="18" fill="#e8eee5"/>
+    <rect x="972" y="52" width="165" height="216" rx="18" fill="#f1f6e9"/>
+    <text x="784" y="91" fill="#5b7567" font-size="16" font-weight="700">출장 규정 v1</text>
+    <text x="784" y="149" fill="#193d34" font-size="32" font-weight="800">10만원</text>
+    <path d="M784 174h115M784 190h83" stroke="#bbcec0" stroke-width="5" stroke-linecap="round"/>
+    <text x="784" y="237" fill="#5b7567" font-size="15">기존 게시 문서</text>
+    <path d="M938 153h22m-10-10 10 10-10 10" fill="none" stroke="#bce1ad" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="996" y="91" fill="#4e805b" font-size="16" font-weight="700">출장 규정 v2</text>
+    <text x="996" y="149" fill="#193d34" font-size="32" font-weight="800">12만원</text>
+    <path d="M996 174h115M996 190h83" stroke="#bbcec0" stroke-width="5" stroke-linecap="round"/>
+    <text x="996" y="237" fill="#2e7d50" font-size="15">검토 후 게시</text>
+  </g>
+</svg>
