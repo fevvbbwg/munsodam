@@ -72,5 +72,3 @@ def contextual_chat_question(query: str, context_query: str) -> str:
         return query
     anchor = next((line for line in reversed(previous) if not re.search(r"^(?:그|이\s*(?:중|기준|내용|금액|부분|항목|절차)|앞서|위에서|이어서)", line)), previous[-1])
     return f"{anchor[:500].rstrip(' ?!？。.!')} — {query}"
-
-

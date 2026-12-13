@@ -197,5 +197,3 @@ def scenario_amount_hints(query: str) -> list[str]:
             "상황 금액만 반복하고 승인자를 빠뜨리지 마세요."
         ]
     return []
-
-
