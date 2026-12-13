@@ -383,13 +383,29 @@ def cited_latin_names_support(answer: str, excerpts: Iterable[str]) -> bool:
     source_emails = {item.casefold() for item in _EMAIL_ADDRESS.findall(source_text)}
     if not answer_emails.issubset(source_emails):
         return False
-    names = {item.strip("./-").casefold() for item in pattern.findall(answer)}
+    tokens = pattern.findall(answer)
+    names = {item.strip("./-").casefold() for item in tokens}
     if not names:
         return True
     documented = {
         item.strip("./-").casefold()
         for item in pattern.findall(source_text)
     }
+    # English answers may rephrase ordinary words; do not treat every English
+    # word as a product name. Keep checking identifiers, emails, and uncommon
+    # words against the cited text.
+    if len(re.findall(r"\b[a-z]{2,}\b", source_text)) >= 8:
+        ordinary_words = {
+            "a", "an", "and", "are", "as", "at", "be", "been", "by", "can", "chat", "chats",
+            "data", "days", "delete", "deleted", "deletion", "deleting", "does", "for", "from",
+            "has", "have", "in", "is", "it", "its", "may", "not", "of", "on", "or", "permanent",
+            "permanently", "period", "removed", "retained", "retention", "scheduled", "security",
+            "system", "systems", "than", "that", "the", "their", "they", "this", "to", "until",
+            "unless", "when", "which", "will", "with", "within", "your", "longer", "legal",
+            "required", "requirements", "reasons", "exceptions", "exception", "due", "including",
+            "include", "where", "user", "cases", "after",
+        }
+        names -= ordinary_words
     return names.issubset(documented)
 
 

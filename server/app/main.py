@@ -13,7 +13,6 @@ from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from threading import Lock
 from time import monotonic
-from typing import Literal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,7 +20,6 @@ import httpx
 from fastapi import Cookie, Depends, FastAPI, File, HTTPException, Query, UploadFile, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.orm import Session, contains_eager, load_only
 from urllib.parse import urlencode, urlsplit
@@ -40,6 +38,9 @@ from .answer_grounding import (
     permission_claim_supported,
     repeats_question,
 )
+from .search_schemas import AnswerFeedbackRequest, ChatRequest, FeedbackResolution, SearchRequest
+from .auth_schemas import (AuthRequest, RegisterRequest, PasswordResetRequest, PasswordResetConfirm,
+                           PasswordChangeRequest, RecoveryPasswordResetRequest, IdRecoveryRequest)
 from .config import settings
 from .database import SessionLocal, engine, initialize_database, verify_production_schema
 from .extraction import ExtractionLimitError, chunk_sections, extract_text
@@ -66,33 +67,6 @@ _document_delete_lock = Lock()
 _auth_rate_lock = Lock()
 _failed_login_attempts: dict[str, list[float]] = {}
 _password_reset_attempts: dict[str, list[float]] = {}
-
-
-class SearchRequest(BaseModel):
-    query: str = Field(min_length=1, max_length=2000)
-    top_k: int = Field(default=5, ge=1, le=10)
-    mode: Literal["vector", "keyword", "hybrid"] = "vector"
-    document_id: uuid.UUID | None = None
-
-
-class ChatRequest(BaseModel):
-    query: str = Field(min_length=1, max_length=2000)
-    document_id: uuid.UUID | None = None
-    answer_style: Literal["concise", "detailed"] = "concise"
-    context_query: str | None = Field(default=None, max_length=1200)
-
-
-class AnswerFeedbackRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=500)
-    answer_excerpt: str = Field(min_length=1, max_length=1000)
-    source_chunk_ids: list[uuid.UUID] = Field(default_factory=list, max_length=10)
-    rating: Literal["helpful", "needs_work"]
-    issue: Literal["wrong_source", "incomplete", "off_topic", "no_result", "other"] | None = None
-
-
-class FeedbackResolution(BaseModel):
-    status: Literal["reviewing", "resolved", "dismissed"]
-    note: str = Field(min_length=3, max_length=1000)
 
 
 def validate_document_scope(document_id: uuid.UUID | None, db: Session, user: User) -> None:
@@ -172,55 +146,6 @@ def on_startup():
 def health():
     """Cheap liveness probe; dependency and model checks live in /api/ready."""
     return {"status": "ok"}
-
-
-class AuthRequest(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
-    password: str = Field(min_length=8, max_length=128)
-
-    @field_validator("email")
-    @classmethod
-    def validate_email(cls, value: str) -> str:
-        return normalize_account_email(value)
-
-
-class RegisterRequest(AuthRequest):
-    display_name: str = Field(min_length=1, max_length=80)
-    invite_code: str | None = Field(default=None, max_length=128)
-
-
-class PasswordResetRequest(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
-
-    @field_validator("email")
-    @classmethod
-    def validate_email(cls, value: str) -> str:
-        return normalize_account_email(value)
-
-
-class PasswordResetConfirm(BaseModel):
-    token: str = Field(min_length=32, max_length=128)
-    password: str = Field(min_length=8, max_length=128)
-
-
-class PasswordChangeRequest(BaseModel):
-    current_password: str = Field(min_length=1, max_length=128)
-    new_password: str = Field(min_length=8, max_length=128)
-
-
-class RecoveryPasswordResetRequest(BaseModel):
-    email: str = Field(min_length=3, max_length=320)
-    recovery_code: str = Field(min_length=16, max_length=48)
-    new_password: str = Field(min_length=8, max_length=128)
-
-    @field_validator("email")
-    @classmethod
-    def validate_email(cls, value: str) -> str:
-        return normalize_account_email(value)
-
-
-class IdRecoveryRequest(BaseModel):
-    recovery_code: str = Field(min_length=16, max_length=48)
 
 
 def auth_rate_key(identifier: str) -> str:

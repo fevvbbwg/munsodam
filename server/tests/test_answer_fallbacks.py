@@ -747,6 +747,18 @@ class AnswerGroundingTests(unittest.TestCase):
         self.assertFalse(result["abstained"])
         self.assertIn("금지하지 않는다", result["answer"])
 
+    def test_english_paraphrase_does_not_disable_identifier_checks(self):
+        source = ["OpenAI schedules deleted chats for permanent deletion within 30 days."]
+        self.assertTrue(cited_latin_names_support(
+            "Deleted chats are permanently removed within 30 days by OpenAI.", source,
+        ))
+        self.assertFalse(cited_latin_names_support(
+            "Deleted chats are permanently removed by Slack within 30 days.", source,
+        ))
+        self.assertFalse(cited_latin_names_support(
+            "Contact jane@example.com for deleted chats.", source,
+        ))
+
     def test_uncited_system_name_is_rejected(self):
         self.assertFalse(cited_latin_names_support(
             "사진은 Slack에 올립니다.", ["사진은 TeamVault에 저장한다."],
