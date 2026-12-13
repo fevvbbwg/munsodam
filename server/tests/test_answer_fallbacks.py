@@ -752,6 +752,13 @@ class AnswerGroundingTests(unittest.TestCase):
         self.assertTrue(cited_latin_names_support(
             "Deleted chats are permanently removed within 30 days by OpenAI.", source,
         ))
+        self.assertTrue(cited_latin_names_support(
+            "The download link is valid for 24 hours.", ["The data export download link expires after 24 hours and cannot be reused."],
+        ))
+        self.assertFalse(cited_latin_names_support(
+            "The download link is valid for 48 hours.",
+            ["The data export download link expires after 24 hours and cannot be reused."],
+        ))
         self.assertFalse(cited_latin_names_support(
             "Deleted chats are permanently removed by Slack within 30 days.", source,
         ))

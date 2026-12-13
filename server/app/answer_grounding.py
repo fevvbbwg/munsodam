@@ -395,6 +395,14 @@ def cited_latin_names_support(answer: str, excerpts: Iterable[str]) -> bool:
     # word as a product name. Keep checking identifiers, emails, and uncommon
     # words against the cited text.
     if len(re.findall(r"\b[a-z]{2,}\b", source_text)) >= 8:
+        # Korean policy-number validation does not recognize English units.
+        # Require every numeric value in an English answer to appear in the
+        # cited text; unsupported values must be retried or withheld.
+        number_pattern = r"(?<![A-Za-z0-9])\d+(?:[.,]\d+)*(?![A-Za-z0-9])"
+        answer_numbers = {value.replace(",", "") for value in re.findall(number_pattern, answer)}
+        source_numbers = {value.replace(",", "") for value in re.findall(number_pattern, source_text)}
+        if not answer_numbers.issubset(source_numbers):
+            return False
         ordinary_words = {
             "a", "an", "and", "are", "as", "at", "be", "been", "by", "can", "chat", "chats",
             "data", "days", "delete", "deleted", "deletion", "deleting", "does", "for", "from",
@@ -403,7 +411,8 @@ def cited_latin_names_support(answer: str, excerpts: Iterable[str]) -> bool:
             "system", "systems", "than", "that", "the", "their", "they", "this", "to", "until",
             "unless", "when", "which", "will", "with", "within", "your", "longer", "legal",
             "required", "requirements", "reasons", "exceptions", "exception", "due", "including",
-            "include", "where", "user", "cases", "after",
+            "include", "where", "user", "cases", "after", "valid", "apps", "signing",
+            "process", "selecting", "opening", "mobile", "both", "appear",
         }
         names -= ordinary_words
     return names.issubset(documented)
